@@ -72,40 +72,34 @@ PopupWindow {
     var slot = popup.menuSlot
     if (!win || !slot) return
 
-    var targetX = 0
-    var targetY = 0
+    var maxX = Math.max(0, win.width - 1)
+    var maxY = Math.max(0, win.height - 1)
+    var anchorX = 0
+    var anchorY = 0
+
+    // Keep anchor.rect strictly inside dockWindow (per xdg-shell) and use
+    // edge-specific gravity so the popup opens inward from the dock body.
     if (popup.position === "left") {
       var centerYLeft = win.contentItem.mapFromItem(slot, 0, slot.height / 2).y
-      targetX = win.bodyX + win.bodyWidth + popup.gap
-      targetY = centerYLeft - menu.height / 2
+      anchorX = Math.min(maxX, win.bodyX + win.bodyWidth + popup.gap)
+      anchorY = Math.max(0, Math.min(maxY, centerYLeft - menu.height / 2 - menu.y))
     } else if (popup.position === "right") {
       var centerYRight = win.contentItem.mapFromItem(slot, 0, slot.height / 2).y
-      targetX = win.bodyX - popup.gap - menu.width
-      targetY = centerYRight - menu.height / 2
+      anchorX = Math.max(0, win.bodyX - popup.gap)
+      anchorY = Math.max(0, Math.min(maxY, centerYRight - menu.height / 2 - menu.y))
+    } else if (popup.position === "top") {
+      var centerXTop = win.contentItem.mapFromItem(slot, slot.width / 2, 0).x
+      anchorX = Math.max(0, Math.min(maxX, centerXTop - menu.width / 2 - menu.x))
+      anchorY = Math.min(maxY, win.bodyY + win.bodyHeight + popup.gap)
     } else {
-      var centerX = win.contentItem.mapFromItem(slot, slot.width / 2, 0).x
-      targetX = centerX - menu.width / 2
-      targetY = popup.position === "top"
-        ? win.bodyY + win.bodyHeight + popup.gap
-        : win.bodyY - popup.gap - menu.height
-    }
-
-    if (win.screen) {
-      var at = win.origin()
-      if (popup.position === "top" || popup.position === "bottom") {
-        var minX = popup.gap - at.x
-        var maxX = win.screen.width - popup.gap - menu.width - at.x
-        targetX = Math.max(minX, Math.min(maxX, targetX))
-      } else {
-        var minY = popup.gap - at.y
-        var maxY = win.screen.height - popup.gap - menu.height - at.y
-        targetY = Math.max(minY, Math.min(maxY, targetY))
-      }
+      var centerXBottom = win.contentItem.mapFromItem(slot, slot.width / 2, 0).x
+      anchorX = Math.max(0, Math.min(maxX, centerXBottom - menu.width / 2 - menu.x))
+      anchorY = Math.max(0, win.bodyY - popup.gap)
     }
 
     // qmllint disable unresolved-type
-    popup.anchor.rect.x = Math.round(targetX - menu.x)
-    popup.anchor.rect.y = Math.round(targetY - menu.y)
+    popup.anchor.rect.x = Math.round(anchorX)
+    popup.anchor.rect.y = Math.round(anchorY)
     // qmllint enable unresolved-type
   }
 
@@ -165,7 +159,9 @@ PopupWindow {
     window: popup.dockWindow
     adjustment: PopupAdjustment.Slide
     edges: Edges.Top | Edges.Left
-    gravity: Edges.Bottom | Edges.Right
+    gravity: popup.position === "bottom" ? (Edges.Top | Edges.Right)
+      : popup.position === "right" ? (Edges.Bottom | Edges.Left)
+      : (Edges.Bottom | Edges.Right)
     rect.width: 1
     rect.height: 1
 

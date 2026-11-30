@@ -59,7 +59,7 @@ PanelWindow {
   readonly property int gap: Style.spacing.xs
   readonly property int iconSize: Math.round(36 * Style.fontScale)
   readonly property real maxIconScale: 1.15
-  readonly property int iconPixelSize: DockModel.iconPixelSize(window.iconSize, window.maxIconScale, Screen.devicePixelRatio)
+  readonly property int iconPixelSize: DockModel.iconPixelSize(window.iconSize, window.maxIconScale, window.screen ? window.screen.devicePixelRatio : 1)
   // Each app has a square slot with its icon in the middle, and the slots run
   // straight to the edge of the dock.
   readonly property int iconInset: Style.spacing.md
@@ -208,6 +208,11 @@ PanelWindow {
   // The apps button's menu: where the dock sits, the layout, and when the dock
   // is out. Hosted in DockMenu as an on-demand PopupWindow.
   property bool settingsMenu: false
+
+  // If the app slot whose menu is open disappears (for example, an unpinned
+  // app's last window closes on its own), clear the menu state so an auto-hide
+  // dock is not left pinned open with no popup or focus grab.
+  onMenuSlotChanged: if (!menuSlot && menuOpen) closeMenu()
 
   onWorkspaceIdChanged: if (dock) dock.readMode(workspaceId)
   onShownChanged: {
@@ -727,7 +732,11 @@ PanelWindow {
         window.dragIndex = appSlot.index
       }
       if (!appSlot.lifted) return
-      window.dragOffset = delta
+      // Keep the lifted icon inside the tight layer surface while allowing a
+      // slight overshoot past the first and last app slots.
+      var minOffset = -appSlot.index * window.slotSize - window.slotSize * 0.25
+      var maxOffset = (appRepeater.count - 1 - appSlot.index) * window.slotSize + window.slotSize * 0.25
+      window.dragOffset = Math.max(minOffset, Math.min(maxOffset, delta))
       window.dropIndex = DockModel.dropIndex(appSlot.index, delta, window.slotSize, appRepeater.count)
     }
 

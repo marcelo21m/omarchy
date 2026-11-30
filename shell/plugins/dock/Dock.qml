@@ -353,13 +353,37 @@ Item {
   // Each workspace's layout is read in-process from the saved workspace-layouts
   // state files and Hyprland's live workspace objects, without spawning helper
   // processes. It only changes through the layout commands, which ask the dock
-  // to refresh, or a config reload. A refresh updates every layout in one pass
-  // and keeps previous values until replaced, so a theme switch never flickers
-  // the dock.
+  // to refresh, or a config reload. Saved overrides are updated in one pass and
+  // combined reactively with Hyprland's live tiledLayout so a config reload
+  // that changes general.layout updates as soon as refreshWorkspaces() lands.
   readonly property string modesDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/workspace-layouts"
-  property var modes: ({})
+  property var savedModes: ({})
   property var readModes: ({})
   property string defaultModeText: ""
+
+  readonly property var modes: {
+    var out = {}
+    var saved = root.savedModes
+    var defaultText = root.defaultModeText
+    for (var id in saved) {
+      if (saved[id]) out[id] = saved[id]
+    }
+    var workspaces = Hyprland.workspaces.values
+    for (var i = 0; i < workspaces.length; i++) {
+      var ws = workspaces[i]
+      if (!(ws.id >= 1)) continue
+      var ipc = ws.lastIpcObject
+      var tiled = ipc && ipc.tiledLayout ? String(ipc.tiledLayout) : ""
+      out[ws.id] = DockModel.resolveWorkspaceMode(saved[ws.id] ? 'mode = "' + saved[ws.id] + '"' : "", defaultText, tiled)
+    }
+    var monitors = Hyprland.monitors.values
+    for (var j = 0; j < monitors.length; j++) {
+      var active = monitors[j].activeWorkspace
+      if (!active || !(active.id >= 1) || out[active.id]) continue
+      out[active.id] = DockModel.resolveWorkspaceMode(saved[active.id] ? 'mode = "' + saved[active.id] + '"' : "", defaultText, "")
+    }
+    return out
+  }
 
   FileView {
     id: defaultModeFile
@@ -382,26 +406,7 @@ Item {
     // when revisiting the same workspace id.
     workspaceModeFile.path = ""
     workspaceModeFile.path = root.modesDir + "/" + workspaceId + ".lua"
-    return workspaceModeFile.text()
-  }
-
-  function tiledLayoutFor(workspaceId) {
-    var workspaces = Hyprland.workspaces.values
-    for (var i = 0; i < workspaces.length; i++) {
-      if (workspaces[i].id === workspaceId) {
-        var ipc = workspaces[i].lastIpcObject
-        return ipc && ipc.tiledLayout ? String(ipc.tiledLayout) : ""
-      }
-    }
-    return ""
-  }
-
-  function resolveMode(workspaceId) {
-    return DockModel.resolveWorkspaceMode(
-      root.readWorkspaceModeFile(workspaceId),
-      root.defaultModeText,
-      root.tiledLayoutFor(workspaceId)
-    )
+    return DockModel.parseWorkspaceMode(workspaceModeFile.text())
   }
 
   function isFloating(workspaceId) {
@@ -411,11 +416,12 @@ Item {
   function readMode(workspaceId) {
     if (!(workspaceId >= 1) || root.readModes[workspaceId]) return
     root.readModes[workspaceId] = true
-    var mode = root.resolveMode(workspaceId)
-    if (root.modes[workspaceId] !== mode) {
-      var next = Object.assign({}, root.modes)
-      next[workspaceId] = mode
-      root.modes = next
+    var mode = root.readWorkspaceModeFile(workspaceId)
+    if ((root.savedModes[workspaceId] || "") !== mode) {
+      var next = Object.assign({}, root.savedModes)
+      if (mode) next[workspaceId] = mode
+      else delete next[workspaceId]
+      root.savedModes = next
     }
   }
 
@@ -423,16 +429,12 @@ Item {
     defaultModeFile.reload()
     root.defaultModeText = defaultModeFile.text()
     root.readModes = ({})
-    var next = Object.assign({}, root.modes)
-    var changed = false
+    var next = {}
     function update(id) {
       if (!(id >= 1) || root.readModes[id]) return
       root.readModes[id] = true
-      var mode = root.resolveMode(id)
-      if (next[id] !== mode) {
-        next[id] = mode
-        changed = true
-      }
+      var mode = root.readWorkspaceModeFile(id)
+      if (mode) next[id] = mode
     }
     var monitors = Hyprland.monitors.values
     for (var i = 0; i < monitors.length; i++) {
@@ -442,7 +444,7 @@ Item {
     // user switches to one.
     var workspaces = Hyprland.workspaces.values
     for (var j = 0; j < workspaces.length; j++) update(workspaces[j].id)
-    if (changed) root.modes = next
+    root.savedModes = next
   }
 
   Component.onCompleted: {
@@ -454,7 +456,10 @@ Item {
     target: Hyprland
     function onRawEvent(event) {
       var name = event ? String(event.name) : ""
-      if (name === "configreloaded") root.refresh()
+      if (name === "configreloaded") {
+        Hyprland.refreshWorkspaces()
+        root.refresh()
+      }
       // Hyprland's window and workspace lists do not follow fullscreen on
       // their own.
       else if (name === "fullscreen") {

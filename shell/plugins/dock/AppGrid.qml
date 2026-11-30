@@ -193,7 +193,7 @@ Item {
     id: panel
     shown: root.opened
     WlrLayershell.namespace: "omarchy-dock-apps"
-    readonly property int iconPixelSize: DockModel.iconPixelSize(root.iconSize, 1, Screen.devicePixelRatio)
+    readonly property int iconPixelSize: DockModel.iconPixelSize(root.iconSize, 1, panel.screen ? panel.screen.devicePixelRatio : 1)
     Rectangle {
       anchors.fill: parent
       color: Commons.Color.menu.scrim
