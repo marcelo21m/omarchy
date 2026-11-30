@@ -305,6 +305,23 @@ function resolveWorkspaceMode(workspaceText, defaultText, tiledLayout) {
     || "dwindle"
 }
 
+// Summarizes a workspace's toplevels in one pass: whether any window sits on
+// it, and the highest Hyprland fullscreen mode (1 = maximized, 2/3 = fullscreen).
+function workspaceWindowState(toplevels, workspaceId) {
+  var occupied = false
+  var fullscreenMode = 0
+  var list = toplevels || []
+  for (var i = 0; i < list.length; i++) {
+    var toplevel = list[i]
+    if (!toplevel || !toplevel.workspace || toplevel.workspace.id !== workspaceId) continue
+    occupied = true
+    var ipc = toplevel.lastIpcObject
+    var mode = ipc && ipc.fullscreen ? ipc.fullscreen : 0
+    if (mode > fullscreenMode) fullscreenMode = mode
+  }
+  return { occupied: occupied, fullscreenMode: fullscreenMode }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
@@ -329,6 +346,7 @@ if (typeof module !== "undefined") {
     pickClickWindow: pickClickWindow,
     parseWorkspaceMode: parseWorkspaceMode,
     parseDefaultMode: parseDefaultMode,
-    resolveWorkspaceMode: resolveWorkspaceMode
+    resolveWorkspaceMode: resolveWorkspaceMode,
+    workspaceWindowState: workspaceWindowState
   }
 }

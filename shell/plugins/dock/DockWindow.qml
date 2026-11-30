@@ -28,38 +28,21 @@ PanelWindow {
   readonly property var monitor: Hyprland.monitorFor(screen)
   readonly property var workspace: monitor ? monitor.activeWorkspace : null
   readonly property int workspaceId: workspace ? workspace.id : -1
+  readonly property var windowState: DockModel.workspaceWindowState(Hyprland.toplevels.values, workspaceId)
   // The most fullscreen window on the workspace, as Hyprland counts it: 1 is
   // maximized, and 2 or 3 fullscreen.
-  readonly property int fullscreenMode: currentFullscreenMode()
-
-  function currentFullscreenMode() {
-    var mode = 0
-    var toplevels = Hyprland.toplevels.values
-    for (var i = 0; i < toplevels.length; i++) {
-      var toplevel = toplevels[i]
-      if (!toplevel.workspace || toplevel.workspace.id !== workspaceId) continue
-      var ipc = toplevel.lastIpcObject
-      mode = Math.max(mode, ipc && ipc.fullscreen ? ipc.fullscreen : 0)
-    }
-    return mode
-  }
+  readonly property int fullscreenMode: windowState.fullscreenMode
 
   // Whether a fullscreen window is over the dock, worked out afresh: asked in
   // the middle of a switch of workspace, the properties above may not have
   // caught up with it yet.
   function covered() {
-    return currentFullscreenMode() >= 2
+    return DockModel.workspaceWindowState(Hyprland.toplevels.values, workspaceId).fullscreenMode >= 2
   }
   readonly property bool floating: !!dock && dock.isFloating(workspaceId)
   // Whether the workspace has a window on it. One minimized to the dock waits
   // on a workspace of its own, so it does not count.
-  readonly property bool occupied: {
-    var toplevels = Hyprland.toplevels.values
-    for (var i = 0; i < toplevels.length; i++) {
-      if (toplevels[i].workspace && toplevels[i].workspace.id === workspaceId) return true
-    }
-    return false
-  }
+  readonly property bool occupied: windowState.occupied
   // Whether the dock comes out over windows: tiles run to the screen edges,
   // and so does a maximized window. A floating workspace's windows go where
   // they are put, mostly clear of it.

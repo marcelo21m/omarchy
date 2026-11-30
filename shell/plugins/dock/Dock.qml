@@ -71,17 +71,32 @@ Item {
     return out
   }
 
+  // Cached appId -> DesktopEntry lookups, invalidated whenever the desktop
+  // entry list changes so window events do not repeat heuristic and linear
+  // entry scans on every toplevel update.
+  readonly property var appIdEntryCache: {
+    var _ = DesktopEntries.applications.values
+    return ({})
+  }
+
   function entryForAppId(appId) {
-    var entry = DesktopEntries.heuristicLookup(appId)
-    if (entry) return entry
-    var id = DockModel.claimingEntryId(appId, root.terminalEntries) || DockModel.webAppEntryId(appId, root.webAppEntries)
-    return id ? DesktopEntries.byId(id) : null
+    var key = String(appId || "")
+    if (!key) return null
+    var cache = root.appIdEntryCache
+    if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key]
+    var entry = DesktopEntries.heuristicLookup(key)
+    if (!entry) {
+      var id = DockModel.claimingEntryId(key, root.terminalEntries) || DockModel.webAppEntryId(key, root.webAppEntries)
+      entry = id ? DesktopEntries.byId(id) : null
+    }
+    cache[key] = entry || null
+    return cache[key]
   }
 
   // A pinned app that is not installed has nothing to launch, so it is left
   // out until it is. Windows are matched to the desktop entry that claims them.
   readonly property var items: {
-    var appsRevision = DesktopEntries.applications.values.length
+    var _ = DesktopEntries.applications.values
     var pinned = (root.pendingPins || DockModel.pinnedIds(dockConfig, defaultDockConfig)).filter(function(id) {
       return !!DesktopEntries.byId(id)
     })

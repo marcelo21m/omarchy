@@ -184,6 +184,23 @@ assertEqual(
   'workspace layout falls back to dwindle when no source reports a mode'
 )
 
+assertDeepEqual(
+  dock.workspaceWindowState([
+    { workspace: { id: 2 }, lastIpcObject: { fullscreen: 2 } },
+    { workspace: { id: 1 }, lastIpcObject: { fullscreen: 1 } },
+    { workspace: { id: 1 }, lastIpcObject: { fullscreen: 0 } }
+  ], 1),
+  { occupied: true, fullscreenMode: 1 },
+  'workspaceWindowState summarizes occupied and highest fullscreen mode for the workspace in one pass'
+)
+assertDeepEqual(
+  dock.workspaceWindowState([
+    { workspace: { id: 2 }, lastIpcObject: { fullscreen: 2 } }
+  ], 1),
+  { occupied: false, fullscreenMode: 0 },
+  'workspaceWindowState reports unoccupied when windows sit on other workspaces'
+)
+
 const fs = require('fs')
 const vm = require('vm')
 const dockQml = fs.readFileSync(path.join(root, 'shell/plugins/dock/Dock.qml'), 'utf8')
