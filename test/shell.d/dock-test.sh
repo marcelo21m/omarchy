@@ -375,8 +375,9 @@ done
 if omarchy_dock background frosted 2>/dev/null; then
   fail "dock background rejects unknown values"
 fi
-jq '.dock.background = "glassy"' "$home/.config/omarchy/shell.json" >"$TMPDIR/edited.json" &&
+jq '.dock.background = " Glassy "' "$home/.config/omarchy/shell.json" >"$TMPDIR/edited.json" &&
   mv "$TMPDIR/edited.json" "$home/.config/omarchy/shell.json"
+[[ $(omarchy_dock background) == "glassy" ]] || fail "dock background normalizes case and whitespace like QML"
 omarchy_dock sync-glass
 [[ -f $dock_glass_toggle ]] || fail "sync-glass installs dock-glassy when shell.json is edited directly"
 omarchy_dock background none >/dev/null

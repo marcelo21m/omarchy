@@ -23,10 +23,12 @@ PanelWindow {
   readonly property string background: dock ? dock.background : "none"
   readonly property bool hasBackground: background !== "none"
   readonly property int dividerIndex: dock ? dock.dividerIndex : -1
-  // Cross-fade container colors on theme switches, matching Bar.qml.
+  // Cross-fade container colors on theme switches, matching Bar.qml. Floor the
+  // glassy alpha just above dock-glassy.lua's ignore_alpha (0.3) so low-alpha
+  // themes keep frosted blur across the pill interior.
   property color barBackground: Commons.Color.bar.background
   Behavior on barBackground { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
-  readonly property color glassBackground: Qt.rgba(barBackground.r, barBackground.g, barBackground.b, Math.min(barBackground.a, 0.35))
+  readonly property color glassBackground: Qt.rgba(barBackground.r, barBackground.g, barBackground.b, Math.max(0.32, Math.min(barBackground.a, 0.35)))
   property color barText: Commons.Color.bar.text
   Behavior on barText { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
   readonly property var monitor: Hyprland.monitorFor(screen)
@@ -302,8 +304,19 @@ PanelWindow {
   implicitWidth: Math.max(1, window.vertical ? window.surfaceDepth : Math.ceil(body.width + window.surfaceSidePad * 2))
   implicitHeight: Math.max(1, window.vertical ? Math.ceil(body.height + window.surfaceSidePad * 2) : window.surfaceDepth)
 
+  // Top-level sibling tracking the pill's scene geometry. Quickshell's Region
+  // watches only its target item's own x/y/width/height, so targeting pill
+  // directly inside animated body would leave the input mask stale after tuck.
+  Item {
+    id: pillBounds
+    x: body.x + pill.x
+    y: body.y + pill.y
+    width: pill.width
+    height: pill.height
+  }
+
   mask: Region {
-    item: window.contentShown ? (window.hasBackground ? pill : body) : null
+    item: window.contentShown ? (window.hasBackground ? pillBounds : body) : null
 
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
   }
@@ -442,10 +455,6 @@ PanelWindow {
   Item {
     id: body
 
-    // Dimmed while the dock is being dragged to another edge.
-    opacity: window.movingDock ? 0.45 : 1
-    Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
-
     // The strip keeps its order in every language, like the bar: drags and
     // drops reckon slots along x from the first app. Only the menu mirrors.
     LayoutMirroring.enabled: false
@@ -546,6 +555,7 @@ PanelWindow {
       id: runningDivider
       readonly property int length: Math.round(window.iconSize * 0.6)
       visible: window.dividerIndex > 0 && !window.dragging && window.insertIndex < 0
+      opacity: slots.opacity
       x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize
       y: window.vertical ? (1 + window.dividerIndex) * window.slotSize : Math.round((parent.height - length) / 2)
       width: window.vertical ? length : 1
@@ -569,6 +579,10 @@ PanelWindow {
       id: slots
       anchors.centerIn: parent
       columns: window.vertical ? 1 : appRepeater.count + 1
+      // Dim icons while dragging the dock to another edge without dropping the
+      // glassy pill's alpha below Hyprland's ignore_alpha blur cutoff.
+      opacity: window.movingDock ? 0.45 : 1
+      Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
 
       AppsSlot {}
 

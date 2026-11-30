@@ -57,10 +57,10 @@ cmd_position() {
   echo "Dock position set to $position"
 }
 
-# The dock background is opaque, glassy, or none. Without one, it defaults to
-# none (bare icons over the soft mist).
+# The dock background is opaque, glassy, or none, normalized the same way
+# DockModel.normalizeBackground reads shell.json.
 current_background() {
-  jq -r '.dock.background // "none"' "$(source_file)"
+  jq -r '(.dock.background // "none") | tostring | gsub("^\\s+|\\s+$"; "") | ascii_downcase | if IN("none", "glassy", "opaque") then . else "none" end' "$(source_file)"
 }
 
 cmd_background() {
@@ -93,21 +93,26 @@ cmd_background() {
 }
 
 # Hyprland blurs behind the dock only while the dock-glassy toggle is on, so it
-# follows the dock background, reloading Hyprland only when it changes. The
-# toggle sits where Hyprland reads it, under XDG_STATE_HOME.
+# follows the dock background, reloading Hyprland only when it changes.
+# Serialized across concurrent CLI and QML sync-glass invocations so an older
+# sync cannot re-install the toggle after a newer change cleared it.
 sync_glass() {
   local dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr"
   local flag="$dir/dock-glassy.lua"
+  local lock="${XDG_RUNTIME_DIR:-/tmp}/omarchy-dock-glass-${UID}.lock"
 
-  if [[ $(current_background) == "glassy" ]]; then
-    [[ ! -f $flag ]] || return 0
-    mkdir -p "$dir" && cp "$OMARCHY_PATH/default/hypr/toggles/dock-glassy.lua" "$flag" || return 1
-  else
-    [[ -f $flag ]] || return 0
-    rm -f "$flag" || return 1
-  fi
+  (
+    flock 9
+    if [[ $(current_background) == "glassy" ]]; then
+      [[ ! -f $flag ]] || exit 0
+      mkdir -p "$dir" && cp "$OMARCHY_PATH/default/hypr/toggles/dock-glassy.lua" "$flag" || exit 1
+    else
+      [[ -f $flag ]] || exit 0
+      rm -f "$flag" || exit 1
+    fi
 
-  omarchy-restart-hyprctl
+    omarchy-restart-hyprctl
+  ) 9>"$lock"
 }
 
 # Minimized windows wait for the dock to bring them back, so with it turned off
@@ -177,8 +182,17 @@ cmd_unpin() {
 
 cmd_defaults() {
   (( $# == 0 )) || fail "defaults does not take arguments"
+  local previous
+  previous=$(jq -c '.dock // null' "$(source_file)")
   commit "$NORMALIZE | .dock = \$defaults[0].dock" --slurpfile defaults "$DEFAULTS_FILE"
-  sync_glass || fail "could not change the blur behind the dock"
+  if ! sync_glass; then
+    if [[ $previous == "null" ]]; then
+      commit "$NORMALIZE | del(.dock)"
+    else
+      commit "$NORMALIZE | .dock = \$previous" --argjson previous "$previous"
+    fi
+    fail "could not change the blur behind the dock"
+  fi
   echo "Dock restored to defaults"
 }
 
