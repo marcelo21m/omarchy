@@ -149,8 +149,11 @@ PopupWindow {
   }
   onMenuItemChanged: Qt.callLater(popup.reposition)
 
+  // Activate the focus grab only once the popup has mapped (revealed flips on
+  // Qt.callLater after scaleReady), otherwise HyprlandFocusGrab registers
+  // before PopupWindow has a Wayland surface and blocks pointer input to it.
   HyprlandFocusGrab {
-    active: popup.visible
+    active: popup.revealed
     windows: popup.dockWindow ? [popup, popup.dockWindow] : [popup]
     onCleared: if (popup.dockWindow) popup.dockWindow.closeMenu()
   }
