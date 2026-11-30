@@ -3,12 +3,13 @@
 # omarchy:summary=Configure the app dock
 # omarchy:group=dock
 # omarchy:subcommand=position [top|bottom|left|right] — Set the dock position, or print it when given none
+# omarchy:subcommand=background [opaque|glassy|none|cycle] — Set the dock background, or print it when given none
 # omarchy:subcommand=visibility [always|first-app|hidden|off] — Keep the dock out always, until the workspace has a window, or only while the pointer is at its edge, or turn it off; prints the setting when given none
 # omarchy:subcommand=pinned [<desktop-id>...] — Set the pinned apps in dock order, or print them
 # omarchy:subcommand=pin <desktop-id> — Keep an app in the dock
 # omarchy:subcommand=unpin <desktop-id> — Remove an app from the dock
 # omarchy:subcommand=defaults — Restore the default dock settings and pinned apps
-# omarchy:examples=omarchy dock position left | omarchy dock visibility always | omarchy dock pin folio
+# omarchy:examples=omarchy dock position left | omarchy dock background glassy | omarchy dock visibility always | omarchy dock pin folio
 
 set -euo pipefail
 
@@ -20,6 +21,11 @@ Usage: omarchy dock <command> [args...]
 
   position [top|bottom|left|right]     Dock position; prints the current one
                                        when given none
+  background [opaque|glassy|none|cycle]
+                                       Dock background: glassy shows what is
+                                       behind the dock blurred, cycle steps
+                                       none, glassy, opaque; prints the
+                                       current one when given none
   visibility [always|first-app|hidden|off]
                                        When the dock is out: always, until the
                                        workspace has a window, only while the
@@ -49,6 +55,59 @@ cmd_position() {
   [[ $position =~ ^(top|bottom|left|right)$ ]] || fail "position must be top, bottom, left, or right"
   commit "$NORMALIZE | .dock.position = \$position" --arg position "$position"
   echo "Dock position set to $position"
+}
+
+# The dock background is opaque, glassy, or none. Without one, it defaults to
+# none (bare icons over the soft mist).
+current_background() {
+  jq -r '.dock.background // "none"' "$(source_file)"
+}
+
+cmd_background() {
+  if (( $# == 0 )); then
+    current_background
+    return
+  fi
+
+  local background="$1"
+  (( $# == 1 )) || fail "background takes a single value"
+  [[ $background =~ ^(opaque|glassy|none|cycle)$ ]] || fail "background must be opaque, glassy, none, or cycle"
+
+  if [[ $background == "cycle" ]]; then
+    # Each step changes the dock by one degree: clear, then glassy, then opaque.
+    case $(current_background) in
+      none) background="glassy" ;;
+      glassy) background="opaque" ;;
+      *) background="none" ;;
+    esac
+  fi
+
+  local previous
+  previous=$(current_background)
+  commit "$NORMALIZE | .dock.background = \$background" --arg background "$background"
+  if ! sync_glass; then
+    commit "$NORMALIZE | .dock.background = \$background" --arg background "$previous"
+    fail "could not change the blur behind the dock"
+  fi
+  echo "Dock background set to $background"
+}
+
+# Hyprland blurs behind the dock only while the dock-glassy toggle is on, so it
+# follows the dock background, reloading Hyprland only when it changes. The
+# toggle sits where Hyprland reads it, under XDG_STATE_HOME.
+sync_glass() {
+  local dir="${XDG_STATE_HOME:-$HOME/.local/state}/omarchy/toggles/hypr"
+  local flag="$dir/dock-glassy.lua"
+
+  if [[ $(current_background) == "glassy" ]]; then
+    [[ ! -f $flag ]] || return 0
+    mkdir -p "$dir" && cp "$OMARCHY_PATH/default/hypr/toggles/dock-glassy.lua" "$flag" || return 1
+  else
+    [[ -f $flag ]] || return 0
+    rm -f "$flag" || return 1
+  fi
+
+  omarchy-restart-hyprctl
 }
 
 # Minimized windows wait for the dock to bring them back, so with it turned off
@@ -119,6 +178,7 @@ cmd_unpin() {
 cmd_defaults() {
   (( $# == 0 )) || fail "defaults does not take arguments"
   commit "$NORMALIZE | .dock = \$defaults[0].dock" --slurpfile defaults "$DEFAULTS_FILE"
+  sync_glass || fail "could not change the blur behind the dock"
   echo "Dock restored to defaults"
 }
 
@@ -127,6 +187,10 @@ command="${1:-}"
 
 case "$command" in
   position) cmd_position "$@" ;;
+  background) cmd_background "$@" ;;
+  # Internal: the shell runs this when it loads a dock background, so one set
+  # by editing shell.json gets its blur too.
+  sync-glass) sync_glass || fail "could not change the blur behind the dock" ;;
   visibility) cmd_visibility "$@" ;;
   pinned) cmd_pinned "$@" ;;
   pin) cmd_pin "$@" ;;

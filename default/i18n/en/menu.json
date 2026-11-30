@@ -249,6 +249,18 @@
   "appearance.dock": {
     "label": "Dock"
   },
+  "appearance.dock.background": {
+    "label": "Dock Background"
+  },
+  "appearance.dock.background.opaque": {
+    "label": "Opaque Dock"
+  },
+  "appearance.dock.background.glassy": {
+    "label": "Glassy Dock"
+  },
+  "appearance.dock.background.clear": {
+    "label": "Clear Dock"
+  },
   "appearance.dock.position": {
     "label": "Dock Position"
   },

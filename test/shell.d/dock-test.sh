@@ -316,6 +316,8 @@ mock_bin="$TMPDIR/bin"
 mkdir -p "$mock_bin"
 printf '#!/bin/bash\nexit 0\n' >"$mock_bin/omarchy-shell"
 chmod +x "$mock_bin/omarchy-shell"
+printf '#!/bin/bash\nprintf "reload\\n" >>"%s/hyprctl-reload.log"\n' "$TMPDIR" >"$mock_bin/omarchy-restart-hyprctl"
+chmod +x "$mock_bin/omarchy-restart-hyprctl"
 omarchy_dock() { HOME="$home" PATH="$mock_bin:$ROOT/bin:$PATH" omarchy-dock "$@"; }
 
 [[ $(omarchy_dock position) == "bottom" ]] || fail "dock position defaults to bottom"
@@ -338,6 +340,39 @@ if omarchy_dock visibility sometimes 2>/dev/null; then
 fi
 omarchy_dock visibility first-app >/dev/null
 pass "dock visibility is set and read through omarchy-dock"
+
+dock_glass_toggle="$home/.local/state/omarchy/toggles/hypr/dock-glassy.lua"
+[[ $(omarchy_dock background) == "none" ]] || fail "dock background defaults to none"
+: >"$TMPDIR/hyprctl-reload.log"
+omarchy_dock background glassy >/dev/null
+jq -e '.dock.background == "glassy"' "$home/.config/omarchy/shell.json" >/dev/null ||
+  fail "dock background glassy is saved" "$(cat "$home/.config/omarchy/shell.json")"
+[[ $(omarchy_dock background) == "glassy" ]] || fail "dock background reads back glassy"
+[[ -f $dock_glass_toggle ]] || fail "a glassy dock installs the dock-glassy Hyprland toggle"
+[[ -s $TMPDIR/hyprctl-reload.log ]] || fail "a glassy dock reloads Hyprland"
+: >"$TMPDIR/hyprctl-reload.log"
+omarchy_dock background glassy >/dev/null
+[[ ! -s $TMPDIR/hyprctl-reload.log ]] || fail "setting the same glassy dock background does not reload Hyprland again"
+omarchy_dock background opaque >/dev/null
+[[ $(omarchy_dock background) == "opaque" && ! -f $dock_glass_toggle ]] || fail "an opaque dock removes the dock-glassy toggle"
+: >"$TMPDIR/hyprctl-reload.log"
+omarchy_dock background none >/dev/null
+[[ $(omarchy_dock background) == "none" && ! -s $TMPDIR/hyprctl-reload.log ]] || fail "changing between opaque and none does not reload Hyprland"
+seen=()
+for _ in 1 2 3; do
+  omarchy_dock background cycle >/dev/null
+  seen+=("$(omarchy_dock background)")
+done
+[[ ${seen[*]} == "glassy opaque none" ]] || fail "dock background cycles none -> glassy -> opaque -> none" "${seen[*]}"
+if omarchy_dock background frosted 2>/dev/null; then
+  fail "dock background rejects unknown values"
+fi
+jq '.dock.background = "glassy"' "$home/.config/omarchy/shell.json" >"$TMPDIR/edited.json" &&
+  mv "$TMPDIR/edited.json" "$home/.config/omarchy/shell.json"
+omarchy_dock sync-glass
+[[ -f $dock_glass_toggle ]] || fail "sync-glass installs dock-glassy when shell.json is edited directly"
+omarchy_dock background none >/dev/null
+pass "dock background is set, cycled, and synced with Hyprland blur through omarchy-dock"
 
 default_pins=$(jq -r '.dock.pinned[]' "$ROOT/config/omarchy/shell.json" | paste -sd " ")
 [[ -n $default_pins && $(omarchy_dock pinned | paste -sd " ") == "$default_pins" ]] || fail "dock pins start from the defaults"
