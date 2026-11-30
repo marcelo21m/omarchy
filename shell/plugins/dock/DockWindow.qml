@@ -71,7 +71,9 @@ PanelWindow {
   readonly property int edgeGap: hasBackground ? Style.spacing.sm : gap
   readonly property int pillPadAlong: Style.spacing.xs
   readonly property int iconSize: Math.round(36 * Style.fontScale)
-  readonly property real maxIconScale: 1.15
+  readonly property real hoverScale: 1.15
+  readonly property bool magnificationActive: !!dock && dock.magnification && !Style.reduceMotion
+  readonly property real maxIconScale: magnificationActive ? DockModel.MAGNIFICATION_SCALE : hoverScale
   readonly property int iconPixelSize: DockModel.iconPixelSize(window.iconSize, window.maxIconScale, window.screen ? window.screen.devicePixelRatio : 1)
   // Each app has a square slot with its icon in the middle, and the slots run
   // straight to the edge of the dock.
@@ -79,18 +81,55 @@ PanelWindow {
   readonly property int slotSize: iconSize + iconInset * 2
   // An app that is starting pulses down to this.
   readonly property real pulseOpacity: 0.7
+  // Worst-case magnification expansion so the layer surface allocates room once
+  // and never resizes mid-hover.
+  readonly property var magExpansion: magnificationActive
+    ? DockModel.magnificationExpansion(window.iconSize, window.maxIconScale, DockModel.MAGNIFICATION_RADIUS_SLOTS)
+    : ({ alongHalf: 0, across: 0 })
   // Geometry shared by the tight layer surface, mist backdrop, and auto-hide
   // trigger zone. Context menus live in DockMenu (an on-demand PopupWindow),
   // so this surface never reserves room for them.
   readonly property real mistReach: window.slotSize * 0.75
   readonly property real mistDepth: window.gap + window.slotSize * 1.9
   readonly property int edgeTriggerMargin: Math.round((window.slotSize + window.edgeGap) / 2)
-  readonly property int surfaceSidePad: Math.ceil(Math.max(window.hasBackground ? window.edgeTriggerMargin + window.pillPadAlong : mistReach, edgeTriggerMargin))
-  readonly property int surfaceDepth: Math.ceil(window.hasBackground ? window.edgeGap + window.slotSize + edgeTriggerMargin : Math.max(mistDepth, window.edgeGap + window.slotSize + edgeTriggerMargin))
+  readonly property int surfaceSidePad: Math.ceil(Math.max(
+    window.hasBackground ? window.edgeTriggerMargin + window.pillPadAlong : mistReach,
+    edgeTriggerMargin,
+    window.pillPadAlong + window.magExpansion.alongHalf + Style.spacing.xs
+  ))
+  readonly property int surfaceDepth: Math.ceil(window.hasBackground
+    ? window.edgeGap + window.slotSize + Math.max(edgeTriggerMargin, window.magExpansion.across + Style.spacing.xs)
+    : Math.max(mistDepth, window.edgeGap + window.slotSize + Math.max(edgeTriggerMargin, window.magExpansion.across + Style.spacing.xs)))
   readonly property real bodyX: body.x
   readonly property real bodyY: body.y
   readonly property real bodyWidth: body.width
   readonly property real bodyHeight: body.height
+
+  // Pointer position along the dock axis (in body coordinates) and a single
+  // scene blend driving every slot, the pill, and the divider in lockstep.
+  property real magPointer: 0
+
+  function updateMagPointer(bodyPoint) {
+    if (!window.magnificationActive || window.dragging) return
+    var pos = window.vertical ? bodyPoint.y : bodyPoint.x
+    var span = window.vertical ? body.height : body.width
+    window.magPointer = Math.max(0, Math.min(span, pos))
+  }
+  readonly property bool magTracking: window.magnificationActive && window.contentShown
+    && (magHover.hovered || bodyHover.hovered)
+    && !window.hoverStale && !window.dragging && !window.movingDock && !window.menuOpen && window.insertIndex < 0
+  readonly property real magBlendTarget: window.magTracking ? 1 : 0
+  property real magBlend: magBlendTarget
+  Behavior on magBlend {
+    NumberAnimation {
+      duration: Style.duration(window.magBlendTarget > 0 ? 180 : 120)
+      easing.type: Easing.Bezier
+      easing.bezierCurve: Style.easeOut
+    }
+  }
+  readonly property var magLayout: window.magnificationActive && window.magBlend > 0
+    ? DockModel.magnificationLayout(appRepeater.count + 1, window.magPointer, window.slotSize, window.iconSize, window.maxIconScale, DockModel.MAGNIFICATION_RADIUS_SLOTS, window.magBlend, window.dividerIndex)
+    : ({ scales: [], extras: [], shifts: [], totalExtra: 0, dividerShift: 0 })
   // Icons pop away from the screen edge.
   readonly property int popOrigin: position === "top" ? Item.Top
     : position === "left" ? Item.Left
@@ -304,19 +343,32 @@ PanelWindow {
   implicitWidth: Math.max(1, window.vertical ? window.surfaceDepth : Math.ceil(body.width + window.surfaceSidePad * 2))
   implicitHeight: Math.max(1, window.vertical ? Math.ceil(body.height + window.surfaceSidePad * 2) : window.surfaceDepth)
 
-  // Top-level sibling tracking the pill's scene geometry. Quickshell's Region
-  // watches only its target item's own x/y/width/height, so targeting pill
-  // directly inside animated body would leave the input mask stale after tuck.
+  // Top-level sibling tracking the active dock hit region in window coordinates
+  // (including pill end caps and magnification expansion). Quickshell's Region
+  // watches only its target item's own x/y/width/height, so keeping this a
+  // sibling of body ensures the input mask follows tuck and magnification.
   Item {
-    id: pillBounds
-    x: body.x + pill.x
-    y: body.y + pill.y
-    width: pill.width
-    height: pill.height
+    id: hitBounds
+    readonly property real padAlong: window.hasBackground ? window.pillPadAlong : 0
+    readonly property real extraHalf: window.magLayout.totalExtra / 2
+    readonly property real inwardExtra: window.magnificationActive && window.magBlend > 0
+      ? Math.ceil((window.maxIconScale - 1) * window.iconSize * window.magBlend)
+      : 0
+    x: window.vertical ? body.x - (window.position === "right" ? inwardExtra : 0) : body.x - padAlong - extraHalf
+    y: window.vertical ? body.y - padAlong - extraHalf : body.y - (window.position === "bottom" ? inwardExtra : 0)
+    width: window.vertical ? body.width + inwardExtra : body.width + (padAlong + extraHalf) * 2
+    height: window.vertical ? body.height + (padAlong + extraHalf) * 2 : body.height + inwardExtra
+
+    HoverHandler {
+      id: magHover
+      enabled: window.magnificationActive && window.contentShown
+      onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
+      onPointChanged: window.updateMagPointer(Qt.point(point.position.x + hitBounds.x - body.x, point.position.y + hitBounds.y - body.y))
+    }
   }
 
   mask: Region {
-    item: window.contentShown ? (window.hasBackground ? pillBounds : body) : null
+    item: window.contentShown ? (window.hasBackground || window.magnificationActive ? hitBounds : body) : null
 
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
   }
@@ -328,7 +380,7 @@ PanelWindow {
     // Long enough to cross a gap between the edge and the icons, no longer.
     interval: 150
     onTriggered: {
-      if (!bodyHover.hovered && !edgeHover.hovered && !window.menuOpen && !window.dragging && !window.movingDock && !window.holdOpen) window.revealed = false
+      if (!bodyHover.hovered && !magHover.hovered && !edgeHover.hovered && !window.menuOpen && !window.dragging && !window.movingDock && !window.holdOpen) window.revealed = false
     }
   }
 
@@ -531,16 +583,17 @@ PanelWindow {
       : Math.round((window.height - height) / 2)
 
     // GPU-rendered themed pill container for glassy and opaque modes. Lives
-    // inside body so it slides and dims with the icon strip, and hides once
-    // fully tucked so Hyprland blurs nothing while auto-hidden.
+    // inside body so it slides with the icon strip, grows symmetrically with
+    // magnification, and hides once fully tucked so Hyprland blurs nothing.
     Rectangle {
       id: pill
       z: -1
+      readonly property real extraHalf: window.magLayout.totalExtra / 2
       visible: window.hasBackground && window.present && body.tuck < window.slotSize + window.edgeGap
-      x: window.vertical ? 0 : -window.pillPadAlong
-      y: window.vertical ? -window.pillPadAlong : 0
-      width: window.vertical ? parent.width : parent.width + window.pillPadAlong * 2
-      height: window.vertical ? parent.height + window.pillPadAlong * 2 : parent.height
+      x: window.vertical ? 0 : -window.pillPadAlong - extraHalf
+      y: window.vertical ? -window.pillPadAlong - extraHalf : 0
+      width: window.vertical ? parent.width : parent.width + (window.pillPadAlong + extraHalf) * 2
+      height: window.vertical ? parent.height + (window.pillPadAlong + extraHalf) * 2 : parent.height
       radius: Style.cornerRadius > 0
         ? Math.min(Math.round(Math.min(width, height) / 2), Math.max(Style.cornerRadius, Style.space(12)))
         : 0
@@ -556,8 +609,8 @@ PanelWindow {
       readonly property int length: Math.round(window.iconSize * 0.6)
       visible: window.dividerIndex > 0 && !window.dragging && window.insertIndex < 0
       opacity: slots.opacity
-      x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize
-      y: window.vertical ? (1 + window.dividerIndex) * window.slotSize : Math.round((parent.height - length) / 2)
+      x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift
+      y: window.vertical ? (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift : Math.round((parent.height - length) / 2)
       width: window.vertical ? length : 1
       height: window.vertical ? 1 : length
       radius: 0.5
@@ -569,6 +622,7 @@ PanelWindow {
       onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
       // Only a real move clears it: the release itself reports the pointer too.
       onPointChanged: {
+        window.updateMagPointer(point.position)
         if (!window.hoverStale || window.dragging) return
         var at = point.position
         if (Math.hypot(at.x - window.dropPoint.x, at.y - window.dropPoint.y) > Style.space(4)) window.hoverStale = false
@@ -598,6 +652,10 @@ PanelWindow {
   component Slot: Item {
     id: slot
 
+    property int slotIndex: 0
+    readonly property real magScale: window.magLayout.scales[slotIndex] !== undefined ? window.magLayout.scales[slotIndex] : 1
+    readonly property real magExtra: window.magLayout.extras[slotIndex] !== undefined ? window.magLayout.extras[slotIndex] : 0
+    readonly property real magShift: window.magLayout.shifts[slotIndex] !== undefined ? window.magLayout.shifts[slotIndex] : 0
     // Only the dragged icon is lifted while a drag is on; none of the others
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
@@ -609,16 +667,24 @@ PanelWindow {
 
     MouseArea {
       id: mouse
-      anchors.fill: parent
+      readonly property real alongShift: window.magnificationActive && !window.dragging ? slot.magShift : 0
+      readonly property real alongExtra: window.magnificationActive && !window.dragging ? slot.magExtra : 0
+      readonly property real acrossExtra: window.magnificationActive && !window.dragging ? slot.magExtra : 0
+      x: window.vertical ? (window.position === "right" ? -acrossExtra : 0) : alongShift - alongExtra / 2
+      y: window.vertical ? alongShift - alongExtra / 2 : (window.position === "bottom" ? -acrossExtra : 0)
+      width: window.vertical ? parent.width + acrossExtra : parent.width + alongExtra
+      height: window.vertical ? parent.height + alongExtra : parent.height + acrossExtra
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+      onEntered: window.updateMagPointer(mouse.mapToItem(body, mouseX, mouseY))
     }
   }
 
   component AppsSlot: Slot {
     id: appsSlot
 
+    slotIndex: 0
     property real displayedShift: window.insertIndex >= 0 ? -window.slotSize / 2 : 0
     property point pressPoint
     property bool dragged: false
@@ -628,7 +694,7 @@ PanelWindow {
     // Where the pointer is on the screen, which the dock's edge is chosen by.
     function screenPoint(event) {
       var at = window.origin()
-      var point = appsSlot.mapToItem(window.contentItem, event.x, event.y)
+      var point = appsSlot.mouse.mapToItem(window.contentItem, event.x, event.y)
       return Qt.point(at.x + point.x, at.y + point.y)
     }
 
@@ -644,6 +710,7 @@ PanelWindow {
     // whole dock rather than a click. From then on the dock dims and an
     // outline shows the edge it would land on.
     mouse.onPositionChanged: function(event) {
+      window.updateMagPointer(appsSlot.mouse.mapToItem(body, event.x, event.y))
       if (!(appsSlot.mouse.pressedButtons & Qt.LeftButton)) return
       if (!window.movingDock) {
         if (Math.hypot(event.x - appsSlot.pressPoint.x, event.y - appsSlot.pressPoint.y) < Style.space(6)) return
@@ -673,11 +740,6 @@ PanelWindow {
       NumberAnimation { duration: Style.duration(150); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
     }
 
-    transform: Translate {
-      x: window.vertical ? 0 : appsSlot.displayedShift
-      y: window.vertical ? appsSlot.displayedShift : 0
-    }
-
     mouse.onClicked: function(event) {
       // A drag ends in a release over the button, which is not a click on it.
       if (appsSlot.dragged) {
@@ -700,14 +762,22 @@ PanelWindow {
       y: window.iconInset
       width: window.iconSize
       height: window.iconSize
-      scale: appsSlot.hovered ? window.maxIconScale : 1
+      transform: Translate {
+        x: window.vertical ? 0 : appsSlot.displayedShift + appsSlot.magShift
+        y: window.vertical ? appsSlot.displayedShift + appsSlot.magShift : 0
+      }
+      scale: window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? window.hoverScale : 1)
       transformOrigin: window.popOrigin
 
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      Behavior on scale {
+        enabled: !window.magnificationActive
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+      }
 
       Grid {
         // Snapped to device pixels, so a scaled display can use its half steps.
-        readonly property real square: Math.round(window.iconSize * 0.185 * Screen.devicePixelRatio) / Screen.devicePixelRatio
+        readonly property real dpr: window.screen ? window.screen.devicePixelRatio : 1
+        readonly property real square: Math.round(window.iconSize * 0.185 * dpr) / dpr
         // A theme change fades it with the bar's palette.
         property color tint: Commons.Color.bar.text
 
@@ -736,6 +806,7 @@ PanelWindow {
 
     required property int index
     required property string key
+    slotIndex: index + 1
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
     readonly property bool launching: !!window.dock && window.dock.isLaunching(key)
     readonly property bool lifted: window.dragIndex === index
@@ -766,7 +837,7 @@ PanelWindow {
     // icon moves. Reading the pointer through a slot that moves with it would
     // feed each move back into the next.
     function bodyPoint(event) {
-      return appSlot.mapToItem(body, event.x, event.y)
+      return appSlot.mouse.mapToItem(body, event.x, event.y)
     }
 
     mouse.onPressed: function(event) {
@@ -775,8 +846,9 @@ PanelWindow {
     }
 
     mouse.onPositionChanged: function(event) {
-      if (!(appSlot.mouse.pressedButtons & Qt.LeftButton)) return
       var point = appSlot.bodyPoint(event)
+      window.updateMagPointer(point)
+      if (!(appSlot.mouse.pressedButtons & Qt.LeftButton)) return
       var delta = window.vertical ? point.y - appSlot.pressPoint.y : point.x - appSlot.pressPoint.x
       // A press that wanders is a drag in the making, not a click.
       if (Math.hypot(point.x - appSlot.pressPoint.x, point.y - appSlot.pressPoint.y) > Style.space(4)) appSlot.dragged = true
@@ -800,7 +872,7 @@ PanelWindow {
 
     mouse.onReleased: function(event) {
       if (!appSlot.lifted) return
-      window.dropPoint = appSlot.mapToItem(body, event.x, event.y)
+      window.dropPoint = appSlot.mouse.mapToItem(body, event.x, event.y)
       var from = window.dragIndex
       var to = window.dropIndex
       appSlot.dragged = true
@@ -834,13 +906,16 @@ PanelWindow {
       source: window.dock && appSlot.modelData ? window.dock.iconFor(appSlot.modelData) : ""
       opacity: appSlot.launching ? appSlot.pulse : 1
       transform: Translate {
-        x: window.vertical ? 0 : appSlot.displayedShift
-        y: window.vertical ? appSlot.displayedShift : 0
+        x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
+        y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
       }
-      scale: appSlot.lifted || appSlot.hovered ? window.maxIconScale : 1
+      scale: appSlot.lifted ? window.hoverScale : (window.magnificationActive ? appSlot.magScale : (appSlot.hovered ? window.hoverScale : 1))
       transformOrigin: window.popOrigin
 
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      Behavior on scale {
+        enabled: !window.magnificationActive
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+      }
     }
 
     // With animations off it holds still rather than spinning through

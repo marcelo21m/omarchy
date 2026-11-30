@@ -253,6 +253,22 @@ PopupWindow {
       }
 
       PopupMenuRow {
+        visible: popup.settingsMenu
+        text: Commons.I18n.t("dock.magnification")
+        checked: !!popup.dock && popup.dock.magnification
+        onHoveredChanged: {
+          if (hovered) {
+            submenuTimer.stop()
+            popup.openSubmenu = ""
+          }
+        }
+        onTriggered: {
+          Util.execDetached("omarchy-dock magnification toggle")
+          popup.dockWindow.closeMenu()
+        }
+      }
+
+      PopupMenuRow {
         visible: menu.hasEntry && menu.running
         text: Commons.I18n.t("dock.newWindow")
         onTriggered: {

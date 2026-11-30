@@ -30,6 +30,86 @@ function normalizeBackground(value, fallback) {
   return BACKGROUNDS.indexOf(defaultBackground) >= 0 ? defaultBackground : "none"
 }
 
+// Opt-in macOS-style magnification under the pointer. Default is off so
+// Omarchy's restrained motion default stays untouched.
+var MAGNIFICATION_SCALE = 1.55
+var MAGNIFICATION_RADIUS_SLOTS = 2.4
+
+function normalizeMagnification(value, fallback) {
+  if (typeof value === "boolean") return value
+  var text = String(value === undefined || value === null ? "" : value).trim().toLowerCase()
+  if (text === "true" || text === "on" || text === "1") return true
+  if (text === "false" || text === "off" || text === "0") return false
+  return fallback === true
+}
+
+// Maximum single-side expansion along the dock axis and outward across it,
+// so DockWindow can size its layer surface once without resizing during hover.
+function magnificationExpansion(iconSize, maxScale, radiusSlots) {
+  var icon = Math.max(0, Number(iconSize) || 0)
+  var peak = Math.max(1, Number(maxScale) || 1)
+  var radius = Math.max(0, Number(radiusSlots) || 0)
+  if (icon === 0 || peak <= 1 || radius <= 0) return { alongHalf: 0, across: 0 }
+  var delta = (peak - 1) * icon
+  return {
+    alongHalf: Math.ceil(((radius + 0.5) * delta) / 2),
+    across: Math.ceil(delta)
+  }
+}
+
+// Pure raised-cosine magnification solver. Returns per-slot GPU scale, extra
+// slot extent, symmetric translate shift, total extra dock length, and the
+// pinned/running divider shift (where slot 0 is AppsSlot and apps start at 1).
+function magnificationLayout(slotCount, pointerPos, slotSize, iconSize, maxScale, radiusSlots, blend, dividerIndex) {
+  var count = Math.max(0, Math.floor(Number(slotCount) || 0))
+  var scales = []
+  var extras = []
+  var shifts = []
+  var b = Math.max(0, Math.min(1, Number(blend) || 0))
+  var sSize = Number(slotSize) || 0
+  var iSize = Number(iconSize) || 0
+  var peak = Math.max(1, Number(maxScale) || 1)
+  var radius = Math.max(0, Number(radiusSlots) || 0) * sSize
+
+  if (count === 0 || b <= 0 || sSize <= 0 || iSize <= 0 || peak <= 1 || radius <= 0) {
+    for (var k = 0; k < count; k++) {
+      scales.push(1)
+      extras.push(0)
+      shifts.push(0)
+    }
+    return { scales: scales, extras: extras, shifts: shifts, totalExtra: 0, dividerShift: 0 }
+  }
+
+  var totalExtra = 0
+  for (var i = 0; i < count; i++) {
+    var center = (i + 0.5) * sSize
+    var dist = Math.abs(center - pointerPos)
+    var weight = dist < radius ? 0.5 * (1 + Math.cos((Math.PI * dist) / radius)) : 0
+    var scale = 1 + (peak - 1) * weight * b
+    var extra = (scale - 1) * iSize
+    scales.push(scale)
+    extras.push(extra)
+    totalExtra += extra
+  }
+
+  var running = 0
+  var dividerShift = 0
+  var divSlot = Number(dividerIndex) > 0 ? Math.floor(Number(dividerIndex)) : -1
+  for (var j = 0; j < count; j++) {
+    shifts.push(-totalExtra / 2 + running + extras[j] / 2)
+    running += extras[j]
+    if (j === divSlot) dividerShift = -totalExtra / 2 + running
+  }
+
+  return {
+    scales: scales,
+    extras: extras,
+    shifts: shifts,
+    totalExtra: totalExtra,
+    dividerShift: dividerShift
+  }
+}
+
 // Slot index where unpinned running apps begin after a contiguous pinned
 // section, or -1 when there is no clean pinned/running boundary.
 function runningDividerIndex(items) {
@@ -389,6 +469,11 @@ if (typeof module !== "undefined") {
     normalizePosition: normalizePosition,
     normalizeVisibility: normalizeVisibility,
     normalizeBackground: normalizeBackground,
+    MAGNIFICATION_SCALE: MAGNIFICATION_SCALE,
+    MAGNIFICATION_RADIUS_SLOTS: MAGNIFICATION_RADIUS_SLOTS,
+    normalizeMagnification: normalizeMagnification,
+    magnificationExpansion: magnificationExpansion,
+    magnificationLayout: magnificationLayout,
     runningDividerIndex: runningDividerIndex,
     isVertical: isVertical,
     windowOrigin: windowOrigin,

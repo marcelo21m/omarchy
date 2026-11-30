@@ -31,6 +31,33 @@ assertEqual(dock.runningDividerIndex([{ pinned: true }, { pinned: true }, { pinn
 assertEqual(dock.runningDividerIndex([{ pinned: true }, { pinned: true }]), -1, 'no divider when only pinned apps show')
 assertEqual(dock.runningDividerIndex([{ pinned: false }, { pinned: false }]), -1, 'no divider when no pinned apps show')
 assertEqual(dock.runningDividerIndex([{ pinned: true }, { pinned: false }, { pinned: true }]), -1, 'no divider when an unpinned app sits inside the pinned section')
+
+assertEqual(dock.normalizeMagnification(undefined), false, 'dock magnification defaults to off')
+assertEqual(dock.normalizeMagnification(true), true, 'dock magnification accepts boolean true')
+assertEqual(dock.normalizeMagnification('on'), true, 'dock magnification accepts string on')
+assertEqual(dock.normalizeMagnification('off', true), false, 'dock magnification accepts explicit off over fallback')
+assertEqual(dock.normalizeMagnification('maybe', true), true, 'dock magnification falls back when value is unknown')
+
+const exp = dock.magnificationExpansion(36, 1.55, 2.4)
+assert(exp.alongHalf > 0 && exp.across === 20, 'magnificationExpansion bounds outward and sideways growth')
+
+const restMag = dock.magnificationLayout(5, 130, 52, 36, 1.55, 2.4, 0, 2)
+assertDeepEqual(restMag.scales, [1, 1, 1, 1, 1], 'magnificationLayout stays at 1x when blend is 0')
+assertEqual(restMag.totalExtra, 0, 'magnificationLayout adds no width when blend is 0')
+
+const centerMag = dock.magnificationLayout(5, 2.5 * 52, 52, 36, 1.55, 2.4, 1, 2)
+assert(Math.abs(centerMag.scales[2] - 1.55) < 1e-6, 'center slot under pointer reaches peak magnification scale')
+assert(Math.abs(centerMag.scales[1] - centerMag.scales[3]) < 1e-6 && centerMag.scales[1] > 1 && centerMag.scales[1] < 1.55, 'immediate neighbors scale symmetrically between 1x and peak')
+assert(Math.abs(centerMag.shifts[2]) < 1e-6, 'center slot stays stationary when pointer is centered on the dock')
+assert(Math.abs(centerMag.shifts[0] + centerMag.shifts[4]) < 1e-6 && centerMag.shifts[0] < 0, 'outer slots shift symmetrically away from the center')
+assert(
+  Math.abs((3.5 * 52 + centerMag.shifts[3]) - (2.5 * 52 + centerMag.shifts[2]) - (52 + (centerMag.extras[2] + centerMag.extras[3]) / 2)) < 1e-6,
+  'adjacent magnified icons keep constant inset spacing without overlapping'
+)
+assert(
+  Math.abs((3 * 52 + centerMag.dividerShift) - ((2.5 * 52 + centerMag.shifts[2]) + (52 + centerMag.extras[2]) / 2)) < 1e-6,
+  'dividerShift tracks the exact boundary between the last pinned slot and first running slot'
+)
 assertEqual(dock.nearestEdge(100, 500, 1600, 1000, 'top'), 'left', 'a dock dragged near the left edge moves there')
 assertEqual(dock.nearestEdge(800, 40, 1600, 1000, 'top'), 'left', "a dock dragged to the bar's edge goes to the next closest one")
 assertEqual(dock.nearestEdge(800, 40, 1600, 1000, ''), 'top', 'without a bar every edge is open to the dock')

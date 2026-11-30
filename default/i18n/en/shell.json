@@ -304,6 +304,7 @@
   "dock.layoutFloating": "Floating",
   "dock.layoutScrolling": "Scrolling",
   "dock.layoutTiling": "Tiling",
+  "dock.magnification": "Magnification",
   "dock.newWindow": "New Window",
   "dock.noAppsMatch": "No apps match “%1”",
   "dock.open": "Open",

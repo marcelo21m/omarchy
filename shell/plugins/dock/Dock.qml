@@ -23,6 +23,7 @@ Item {
   readonly property bool vertical: DockModel.isVertical(position)
   readonly property string visibility: DockModel.normalizeVisibility(dockConfig.visibility, dockConfig.autohide)
   readonly property string background: DockModel.normalizeBackground(dockConfig.background, defaultDockConfig.background)
+  readonly property bool magnification: DockModel.normalizeMagnification(dockConfig.magnification, defaultDockConfig.magnification)
   // The background Hyprland's dock-glassy blur toggle was last synced for. A
   // background edited directly into shell.json skips the CLI, so the dock
   // syncs Hyprland's blur itself, matching Bar.qml.
