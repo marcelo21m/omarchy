@@ -207,6 +207,27 @@ assertEqual(dock.iconPixelSize(36, 1.15, 3), 125, 'iconPixelSize scales cleanly 
 assertEqual(dock.iconPixelSize(56, 1, 2.5), 140, 'iconPixelSize scales AppGrid icons on fractional HiDPI displays')
 assertEqual(dock.iconPixelSize(0, 1.15, 2), 0, 'iconPixelSize returns 0 for an empty icon size')
 
+assertDeepEqual(
+  dock.windowOrigin('bottom', 1728, 1117, 600, 110, [0, 32, 0, 0]),
+  { x: 564, y: 1007 },
+  'windowOrigin centers a bottom dock horizontally and aligns it to the bottom'
+)
+assertDeepEqual(
+  dock.windowOrigin('top', 1728, 1117, 600, 110, [0, 32, 0, 0]),
+  { x: 564, y: 32 },
+  'windowOrigin places a top dock below the top reserved zone'
+)
+assertDeepEqual(
+  dock.windowOrigin('left', 1728, 1117, 110, 600, [0, 32, 0, 0]),
+  { x: 0, y: 275 },
+  'windowOrigin centers a left dock inside the non-reserved vertical span'
+)
+assertDeepEqual(
+  dock.windowOrigin('right', 1728, 1117, 110, 600, [0, 32, 20, 0]),
+  { x: 1598, y: 275 },
+  'windowOrigin aligns a right dock against the right reserved edge'
+)
+
 const fs = require('fs')
 const vm = require('vm')
 const dockQml = fs.readFileSync(path.join(root, 'shell/plugins/dock/Dock.qml'), 'utf8')

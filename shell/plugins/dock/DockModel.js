@@ -37,6 +37,28 @@ function isVertical(position) {
   return normalized === "left" || normalized === "right"
 }
 
+// Screen coordinates of the dock's single-edge layer surface inside the
+// monitor's non-exclusive area (reserved is [left, top, right, bottom]).
+function windowOrigin(position, screenWidth, screenHeight, windowWidth, windowHeight, reserved) {
+  var edge = normalizePosition(position)
+  var r = reserved || []
+  var left = Number(r[0]) || 0
+  var top = Number(r[1]) || 0
+  var right = Number(r[2]) || 0
+  var bottom = Number(r[3]) || 0
+  var sw = Number(screenWidth) || 0
+  var sh = Number(screenHeight) || 0
+  var ww = Number(windowWidth) || 0
+  var wh = Number(windowHeight) || 0
+  var x = edge === "left" ? left
+    : edge === "right" ? sw - right - ww
+    : left + Math.round((sw - left - right - ww) / 2)
+  var y = edge === "top" ? top
+    : edge === "bottom" ? sh - bottom - wh
+    : top + Math.round((sh - top - bottom - wh) / 2)
+  return { x: x, y: y }
+}
+
 function normalizeId(value) {
   var id = String(value || "").trim()
   if (id.slice(-8) === ".desktop") id = id.slice(0, -8)
@@ -338,6 +360,7 @@ if (typeof module !== "undefined") {
     normalizePosition: normalizePosition,
     normalizeVisibility: normalizeVisibility,
     isVertical: isVertical,
+    windowOrigin: windowOrigin,
     nearestEdge: nearestEdge,
     normalizeId: normalizeId,
     pinnedIds: pinnedIds,

@@ -4,7 +4,6 @@ import Quickshell.Hyprland
 import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
-import qs.Ui
 import "DockModel.js" as DockModel
 
 // One screen's dock. Mapped only while this screen is on a workspace that has
@@ -16,10 +15,6 @@ import "DockModel.js" as DockModel
 PanelWindow {
   id: window
   visible: window.present
-  // Right-to-left languages read this window mirrored.
-  Binding { target: window.contentItem; property: "LayoutMirroring.enabled"; value: Commons.I18n.rightToLeft }
-  Binding { target: window.contentItem; property: "LayoutMirroring.childrenInherit"; value: true }
-
 
   property var dock: null
 
@@ -71,13 +66,18 @@ PanelWindow {
   readonly property int slotSize: iconSize + iconInset * 2
   // An app that is starting pulses down to this.
   readonly property real pulseOpacity: 0.7
-  // Room inward of the dock for its menus: the tallest, the apps button's,
-  // has five rows.
-  readonly property int popupRoom: Style.spacing.popupRowHeight * 5 + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap * 2
-  // A submenu opens beside the menu, which a vertical dock needs the width for.
-  // It is as wide as the widest choice any of the submenus holds, so none is
-  // clipped by the window, and the window does not resize as one opens.
-  readonly property int submenuRoom: Math.max(Style.space(140), Math.ceil(submenu.widestOf(false))) + Style.spacing.sm * 2 + Style.normalBorderWidth * 2 + gap
+  // Geometry shared by the tight layer surface, mist backdrop, and auto-hide
+  // trigger zone. Context menus live in DockMenu (an on-demand PopupWindow),
+  // so this surface never reserves room for them.
+  readonly property real mistReach: window.slotSize * 0.75
+  readonly property real mistDepth: window.gap + window.slotSize * 1.9
+  readonly property int edgeTriggerMargin: Math.round((window.slotSize + window.gap) / 2)
+  readonly property int surfaceSidePad: Math.ceil(Math.max(mistReach, edgeTriggerMargin))
+  readonly property int surfaceDepth: Math.ceil(Math.max(mistDepth, window.gap + window.slotSize + edgeTriggerMargin))
+  readonly property real bodyX: body.x
+  readonly property real bodyY: body.y
+  readonly property real bodyWidth: body.width
+  readonly property real bodyHeight: body.height
   // Icons pop away from the screen edge.
   readonly property int popOrigin: position === "top" ? Item.Top
     : position === "left" ? Item.Left
@@ -159,15 +159,13 @@ PanelWindow {
   readonly property string barEdge: dock && dock.shell && dock.shell.bar && !dock.shell.bar.barHidden ? String(dock.shell.bar.position || "top") : ""
 
   // Where this window sits on its screen, which a point from the app grid's
-  // fullscreen surface is given in: against its edge, clear of the space
-  // other surfaces such as the bar reserve. Hyprland lists that space as
+  // fullscreen surface is given in: centered on its active edge, clear of the
+  // space other surfaces such as the bar reserve. Hyprland lists that space as
   // left, top, right, bottom.
   function origin() {
     var reserved = monitor && monitor.lastIpcObject && monitor.lastIpcObject.reserved ? monitor.lastIpcObject.reserved : [0, 0, 0, 0]
-    var left = reserved[0] || 0, top = reserved[1] || 0, right = reserved[2] || 0, bottom = reserved[3] || 0
-    var x = window.position === "right" ? screen.width - right - window.width : left
-    var y = window.position === "bottom" ? screen.height - bottom - window.height : top
-    return Qt.point(x, y)
+    var at = DockModel.windowOrigin(window.position, screen.width, screen.height, window.width, window.height, reserved)
+    return Qt.point(at.x, at.y)
   }
 
   // An app from the app grid lands where the pointer is, once it is over the
@@ -208,37 +206,8 @@ PanelWindow {
   property var menuItem: null
   property Item menuSlot: null
   // The apps button's menu: where the dock sits, the layout, and when the dock
-  // is out. Each opens its choices in a submenu beside it, on hover as a menu
-  // bar's do, or on a click.
+  // is out. Hosted in DockMenu as an on-demand PopupWindow.
   property bool settingsMenu: false
-  property string openSubmenu: ""
-  // Whether the submenu opens on the near side of the menu, for the rows'
-  // marks to point that way.
-  readonly property bool submenuBefore: submenu.x < menu.x
-  property string pendingSubmenu: ""
-
-  // The first submenu opens as the pointer arrives. With one open, the way to
-  // its choices can cross another row, so a row has to hold the pointer a
-  // moment before it takes over; one only passed over changes nothing.
-  function hoverSubmenu(name) {
-    if (name === window.openSubmenu) {
-      submenuTimer.stop()
-    } else if (window.openSubmenu === "") {
-      window.openSubmenu = name
-    } else {
-      window.pendingSubmenu = name
-      submenuTimer.restart()
-    }
-  }
-
-  Timer {
-    id: submenuTimer
-    interval: 200
-    onTriggered: {
-      var row = window.pendingSubmenu === "position" ? positionRow : window.pendingSubmenu === "layout" ? layoutRow : visibilityRow
-      if (row.hovered) window.openSubmenu = window.pendingSubmenu
-    }
-  }
 
   onWorkspaceIdChanged: if (dock) dock.readMode(workspaceId)
   onShownChanged: {
@@ -257,7 +226,6 @@ PanelWindow {
 
   function openSettingsMenu(slot) {
     window.menuItem = null
-    window.openSubmenu = ""
     window.settingsMenu = true
     window.menuSlot = slot
   }
@@ -293,48 +261,8 @@ PanelWindow {
   function closeMenu() {
     window.menuItem = null
     window.settingsMenu = false
-    submenuTimer.stop()
-    window.openSubmenu = ""
     window.menuSlot = null
     if (window.autohide) hideTimer.restart()
-  }
-
-  // Places the menu inward of the dock, centered on a slot.
-  function popupX(slot, popup) {
-    if (!slot) return 0
-    var center = slot.mapToItem(window.contentItem, slot.width / 2, 0).x
-    if (window.position === "left") return body.x + body.width + window.gap
-    if (window.position === "right") return body.x - window.gap - popup.width
-    return Math.max(window.gap, Math.min(window.width - popup.width - window.gap, center - popup.width / 2))
-  }
-
-  // A submenu sits beside the menu, away from the dock, with its first row
-  // level with the row that opened it, as far as the room inward of the dock
-  // allows. It overlaps the menu by a border, as macOS's do, so the two share
-  // one edge rather than standing a sliver apart.
-  function submenuX(popup) {
-    var after = menu.x + menu.width - Style.normalBorderWidth
-    var before = menu.x - popup.width + Style.normalBorderWidth
-    if (window.position === "left") return after
-    if (window.position === "right") return before
-    if (Commons.I18n.rightToLeft) return before >= window.gap ? before : after
-    return after + popup.width <= window.width - window.gap ? after : before
-  }
-
-  function submenuY(row, popup) {
-    if (!row) return 0
-    var top = menu.y + menuColumn.y + row.y - popup.contentTopInset
-    var low = window.position === "top" ? body.y + body.height + window.gap : window.gap
-    var high = window.position === "bottom" ? body.y - window.gap - popup.height : window.height - popup.height - window.gap
-    return Math.max(low, Math.min(high, top))
-  }
-
-  function popupY(slot, popup) {
-    if (!slot) return 0
-    var center = slot.mapToItem(window.contentItem, 0, slot.height / 2).y
-    if (window.position === "top") return body.y + body.height + window.gap
-    if (window.position === "bottom") return body.y - window.gap - popup.height
-    return Math.max(window.gap, Math.min(window.height - popup.height - window.gap, center - popup.height / 2))
   }
 
   color: "transparent"
@@ -346,22 +274,22 @@ PanelWindow {
   exclusionMode: ExclusionMode.Normal
   exclusiveZone: 0
 
+  // Single-edge anchoring lets Hyprland center the tight layer surface within
+  // the monitor's non-exclusive span instead of allocating a full-edge buffer.
   anchors {
-    top: window.position !== "bottom"
-    bottom: window.position !== "top"
-    left: window.position !== "right"
-    right: window.position !== "left"
+    top: window.position === "top"
+    bottom: window.position === "bottom"
+    left: window.position === "left"
+    right: window.position === "right"
   }
 
-  implicitWidth: window.vertical ? window.gap + window.slotSize + window.popupRoom + window.submenuRoom : 0
-  implicitHeight: window.vertical ? 0 : window.gap + window.slotSize + window.popupRoom
+  implicitWidth: Math.max(1, window.vertical ? window.surfaceDepth : Math.ceil(body.width + window.surfaceSidePad * 2))
+  implicitHeight: Math.max(1, window.vertical ? Math.ceil(body.height + window.surfaceSidePad * 2) : window.surfaceDepth)
 
   mask: Region {
     item: window.contentShown ? body : null
 
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
-    Region { item: menu.visible ? menu : null }
-    Region { item: submenu.visible ? submenu : null }
   }
 
   onAutohideChanged: window.revealed = false
@@ -383,7 +311,7 @@ PanelWindow {
   Item {
     id: edgeTrigger
 
-    readonly property int margin: Math.round((window.slotSize + window.gap) / 2)
+    readonly property int margin: window.edgeTriggerMargin
     readonly property int depth: window.tucked ? (window.gap + Style.spacing.xxs) * 2 : window.gap + window.slotSize + margin
     readonly property int length: (window.vertical ? body.height : body.width) + margin * 2
 
@@ -401,12 +329,6 @@ PanelWindow {
     }
   }
 
-  HyprlandFocusGrab {
-    active: window.menuOpen
-    windows: [window]
-    onCleared: window.closeMenu()
-  }
-
   // The dock slides out over windows, where bare icons land on their content
   // and borders. A mist of the theme's background stands behind them, easing
   // out to nothing just past the icons and toward both ends, with no outline.
@@ -421,9 +343,9 @@ PanelWindow {
     // How far past the dock's ends it runs and how far inward. It dissolves
     // toward each end over a longer stretch than it overruns, starting under
     // the last icons, so it ends softly without standing clear of the stack.
-    readonly property real reach: window.slotSize * 0.75
+    readonly property real reach: window.mistReach
     readonly property real dissolve: window.slotSize * 1.75
-    readonly property real depth: window.gap + window.slotSize * 1.9
+    readonly property real depth: window.mistDepth
     // The share of the depth, from the screen edge, the icons stand in.
     readonly property real ground: (window.gap + window.slotSize * 0.8) / depth
     // Held as it was under a fullscreen window, like the dock's place.
@@ -921,177 +843,8 @@ PanelWindow {
     }
   }
 
-  BorderSurface {
-    id: menu
-
-    readonly property var item: window.menuItem
-    readonly property bool hasEntry: !!item && !!window.dock && !!window.dock.entryFor(item)
-    readonly property bool running: !!item && item.windows.length > 0
-
-    visible: window.contentShown && (!!item || window.settingsMenu)
-    width: Math.max(Style.space(140), menuColumn.implicitWidth) + padding * 2
-    height: menuColumn.implicitHeight + padding * 2
-    x: window.popupX(window.menuSlot, menu)
-    y: window.popupY(window.menuSlot, menu)
-    radius: Style.cornerRadius
-    color: Commons.Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
-    padding: Style.spacing.sm
-
-    Column {
-      id: menuColumn
-      x: menu.contentLeftInset
-      y: menu.contentTopInset
-      width: menu.width - menu.contentLeftInset - menu.contentRightInset
-
-      PopupMenuRow {
-        id: positionRow
-        visible: window.settingsMenu
-        text: Commons.I18n.t("dock.position")
-        submenu: true
-        submenuBefore: window.submenuBefore
-        highlighted: window.openSubmenu === "position"
-        onHoveredChanged: if (hovered) window.hoverSubmenu("position")
-        onTriggered: window.openSubmenu = "position"
-      }
-
-      PopupMenuRow {
-        id: layoutRow
-        visible: window.settingsMenu
-        text: Commons.I18n.t("dock.layout")
-        submenu: true
-        submenuBefore: window.submenuBefore
-        highlighted: window.openSubmenu === "layout"
-        onHoveredChanged: if (hovered) window.hoverSubmenu("layout")
-        onTriggered: window.openSubmenu = "layout"
-      }
-
-      PopupMenuRow {
-        id: visibilityRow
-        visible: window.settingsMenu
-        text: Commons.I18n.t("dock.visibility")
-        submenu: true
-        submenuBefore: window.submenuBefore
-        highlighted: window.openSubmenu === "visibility"
-        onHoveredChanged: if (hovered) window.hoverSubmenu("visibility")
-        onTriggered: window.openSubmenu = "visibility"
-      }
-
-      PopupMenuRow {
-        visible: menu.hasEntry && menu.running
-        text: Commons.I18n.t("dock.newWindow")
-        onTriggered: {
-          window.dock.launch(menu.item)
-          window.closeMenu()
-        }
-      }
-
-      PopupMenuRow {
-        visible: menu.hasEntry
-        text: menu.item && menu.item.pinned ? Commons.I18n.t("dock.removeFromDock") : Commons.I18n.t("dock.keepInDock")
-        onTriggered: {
-          window.dock.setPinned(menu.item.key, !menu.item.pinned)
-          window.closeMenu()
-        }
-      }
-
-      PopupMenuRow {
-        visible: menu.running
-        text: Commons.I18n.t("dock.quit")
-        onTriggered: {
-          window.dock.quit(menu.item)
-          window.closeMenu()
-        }
-      }
-    }
-  }
-
-  BorderSurface {
-    id: submenu
-
-    // Wide enough for its longest choice with its tick, which a translation
-    // can make longer than any in English: of the choices showing, or of every
-    // submenu's.
-    function widestOf(showing) {
-      var width = 0
-      for (var i = 0; i < submenuColumn.children.length; i++) {
-        var choice = submenuColumn.children[i]
-        if ((choice.visible || !showing) && choice.contentWidth > width) width = choice.contentWidth
-      }
-      return width
-    }
-    readonly property Item row: window.openSubmenu === "position" ? positionRow
-      : window.openSubmenu === "layout" ? layoutRow
-      : window.openSubmenu === "visibility" ? visibilityRow
-      : null
-
-    visible: menu.visible && window.settingsMenu && !!row
-    width: Math.max(Style.space(140), Math.ceil(widestOf(true))) + padding * 2
-    height: submenuColumn.implicitHeight + padding * 2
-    x: window.submenuX(submenu)
-    y: window.submenuY(row, submenu)
-    radius: Style.cornerRadius
-    color: Commons.Color.popups.background
-    borderSpec: Border.surfaceSpec("popups", "border", Commons.Color.popups.border, Style.normalBorderWidth)
-    padding: Style.spacing.sm
-
-    Column {
-      id: submenuColumn
-      x: submenu.contentLeftInset
-      y: submenu.contentTopInset
-      width: submenu.width - submenu.contentLeftInset - submenu.contentRightInset
-
-      Repeater {
-        model: [["top", Commons.I18n.t("dock.positionTop")], ["bottom", Commons.I18n.t("dock.positionBottom")], ["left", Commons.I18n.t("dock.positionLeft")], ["right", Commons.I18n.t("dock.positionRight")]]
-
-        // Each row acts, then closes the menu: the actions read its item.
-        delegate: PopupMenuRow {
-          required property var modelData
-
-          // The bar's edge is no place for the dock, so it isn't offered.
-          visible: window.openSubmenu === "position" && modelData[0] !== window.barEdge
-          text: modelData[1]
-          checked: window.position === modelData[0]
-          onTriggered: {
-            if (modelData[0] !== window.position) window.moveTo(modelData[0])
-            window.closeMenu()
-          }
-        }
-      }
-
-      Repeater {
-        model: [["dwindle", Commons.I18n.t("dock.layoutTiling")], ["floating", Commons.I18n.t("dock.layoutFloating")], ["scrolling", Commons.I18n.t("dock.layoutScrolling")]]
-
-        delegate: PopupMenuRow {
-          required property var modelData
-
-          visible: window.openSubmenu === "layout"
-          text: modelData[1]
-          // The layout of the workspace being looked at, which picking one
-          // switches along with the default.
-          checked: !!window.dock && (window.dock.modes[window.workspaceId] || "dwindle") === modelData[0]
-          onTriggered: {
-            window.setLayout(modelData[0])
-            window.closeMenu()
-          }
-        }
-      }
-
-      Repeater {
-        model: [["always", Commons.I18n.t("dock.visibilityAlways")], ["first-app", Commons.I18n.t("dock.visibilityFirstApp")], ["hidden", Commons.I18n.t("dock.visibilityHidden")]]
-
-        delegate: PopupMenuRow {
-          required property var modelData
-
-          visible: window.openSubmenu === "visibility"
-          text: modelData[1]
-          checked: !!window.dock && window.dock.visibility === modelData[0]
-          onTriggered: {
-            Util.execDetached("omarchy-dock visibility " + modelData[0])
-            window.closeMenu()
-          }
-        }
-      }
-    }
+  DockMenu {
+    id: dockMenu
+    dockWindow: window
   }
 }
