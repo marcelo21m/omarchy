@@ -201,6 +201,12 @@ assertDeepEqual(
   'workspaceWindowState reports unoccupied when windows sit on other workspaces'
 )
 
+assertEqual(dock.iconPixelSize(36, 1.15, 1), 72, 'iconPixelSize keeps a 2x floor on 1x displays')
+assertEqual(dock.iconPixelSize(36, 1.15, 2), 83, 'iconPixelSize covers peak hover scale on 2x HiDPI displays')
+assertEqual(dock.iconPixelSize(36, 1.15, 3), 125, 'iconPixelSize scales cleanly on 3x HiDPI displays')
+assertEqual(dock.iconPixelSize(56, 1, 2.5), 140, 'iconPixelSize scales AppGrid icons on fractional HiDPI displays')
+assertEqual(dock.iconPixelSize(0, 1.15, 2), 0, 'iconPixelSize returns 0 for an empty icon size')
+
 const fs = require('fs')
 const vm = require('vm')
 const dockQml = fs.readFileSync(path.join(root, 'shell/plugins/dock/Dock.qml'), 'utf8')

@@ -3,6 +3,7 @@ import Quickshell.Wayland
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "DockModel.js" as DockModel
 
 // Every app on one grid. Type to narrow it, arrows to move, Enter to launch.
 Item {
@@ -192,6 +193,7 @@ Item {
     id: panel
     shown: root.opened
     WlrLayershell.namespace: "omarchy-dock-apps"
+    readonly property int iconPixelSize: DockModel.iconPixelSize(root.iconSize, 1, Screen.devicePixelRatio)
     Rectangle {
       anchors.fill: parent
       color: Commons.Color.menu.scrim
@@ -366,7 +368,7 @@ Item {
                 y: root.cellPadding
                 width: root.iconSize
                 height: root.iconSize
-                sourceSize: Qt.size(root.iconSize * 2, root.iconSize * 2)
+                sourceSize: Qt.size(panel.iconPixelSize, panel.iconPixelSize)
                 source: root.appLibrary ? root.appLibrary.iconSource(cell.modelData.icon) : ""
                 fillMode: Image.PreserveAspectFit
                 // Loaded with the cell, from Qt's image cache after the first
@@ -478,7 +480,7 @@ Item {
       y: root.dragPoint.y - height / 2
       width: root.iconSize
       height: root.iconSize
-      sourceSize: Qt.size(root.iconSize * 2, root.iconSize * 2)
+      sourceSize: Qt.size(panel.iconPixelSize, panel.iconPixelSize)
       source: root.dragEntry && root.appLibrary ? root.appLibrary.iconSource(root.dragEntry.icon) : ""
       fillMode: Image.PreserveAspectFit
       smooth: true

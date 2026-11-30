@@ -322,6 +322,17 @@ function workspaceWindowState(toplevels, workspaceId) {
   return { occupied: occupied, fullscreenMode: fullscreenMode }
 }
 
+// Physical pixel size to decode an icon at: at least 2x logical for clean
+// mipmap downsampling on 1x displays, and scaled up to cover peak hover or
+// magnification on HiDPI screens without re-decoding mid-animation.
+function iconPixelSize(iconSize, maxScale, devicePixelRatio) {
+  var size = Math.max(0, Number(iconSize) || 0)
+  if (size === 0) return 0
+  var scale = Number(maxScale) > 0 ? Number(maxScale) : 1
+  var dpr = Number(devicePixelRatio) > 0 ? Number(devicePixelRatio) : 1
+  return Math.ceil(size * Math.max(2, scale * dpr))
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
@@ -347,6 +358,7 @@ if (typeof module !== "undefined") {
     parseWorkspaceMode: parseWorkspaceMode,
     parseDefaultMode: parseDefaultMode,
     resolveWorkspaceMode: resolveWorkspaceMode,
-    workspaceWindowState: workspaceWindowState
+    workspaceWindowState: workspaceWindowState,
+    iconPixelSize: iconPixelSize
   }
 }
