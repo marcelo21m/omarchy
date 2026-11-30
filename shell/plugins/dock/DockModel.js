@@ -281,6 +281,30 @@ function pickClickWindow(mode, windows, workspaceId) {
   return picked < 0 ? -1 : candidates[picked]
 }
 
+// Reads the saved layout from a workspace's mode file, as written by
+// omarchy-hyprland-workspace-layout-toggle.
+function parseWorkspaceMode(text) {
+  var match = String(text || "").match(/mode\s*=\s*"([a-z]+)"/)
+  return match ? match[1] : ""
+}
+
+// Reads the saved default layout from workspace-layouts/default.lua, as
+// written by omarchy-hyprland-workspace-layout-default.
+function parseDefaultMode(text) {
+  var match = String(text || "").match(/default\s*=\s*"([a-z]+)"/)
+  return match ? match[1] : ""
+}
+
+// A workspace's effective layout, matching omarchy-hyprland-workspace-layout-current:
+// its own saved mode wins, then the saved default, then Hyprland's tiled layout
+// for that workspace, and finally dwindle.
+function resolveWorkspaceMode(workspaceText, defaultText, tiledLayout) {
+  return parseWorkspaceMode(workspaceText)
+    || parseDefaultMode(defaultText)
+    || String(tiledLayout || "").trim()
+    || "dwindle"
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
@@ -302,6 +326,9 @@ if (typeof module !== "undefined") {
     dropIndex: dropIndex,
     pinsInOrder: pinsInOrder,
     pickWindow: pickWindow,
-    pickClickWindow: pickClickWindow
+    pickClickWindow: pickClickWindow,
+    parseWorkspaceMode: parseWorkspaceMode,
+    parseDefaultMode: parseDefaultMode,
+    resolveWorkspaceMode: resolveWorkspaceMode
   }
 }

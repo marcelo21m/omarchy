@@ -335,17 +335,59 @@ Item {
     }
   }
 
-  // Each workspace's layout is read once and cached. It only changes through
-  // the layout commands, which ask the dock to refresh, or a config reload.
-  // A refresh reads every layout again but keeps the old ones until the new
-  // ones arrive: a theme switch reloads the config, and clearing them would
-  // hide the dock in the middle of the switch.
+  // Each workspace's layout is read in-process from the saved workspace-layouts
+  // state files and Hyprland's live workspace objects, without spawning helper
+  // processes. It only changes through the layout commands, which ask the dock
+  // to refresh, or a config reload. A refresh updates every layout in one pass
+  // and keeps previous values until replaced, so a theme switch never flickers
+  // the dock.
+  readonly property string modesDir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/workspace-layouts"
   property var modes: ({})
   property var readModes: ({})
-  property var pendingModes: []
-  property int modeGeneration: 0
-  property int modeProcWorkspace: -1
-  property int modeProcGeneration: 0
+  property string defaultModeText: ""
+
+  FileView {
+    id: defaultModeFile
+    path: root.modesDir + "/default.lua"
+    printErrors: false
+    preload: false
+    blockAllReads: true
+  }
+
+  FileView {
+    id: workspaceModeFile
+    printErrors: false
+    preload: false
+    blockAllReads: true
+  }
+
+  function readWorkspaceModeFile(workspaceId) {
+    // Clearing path first ensures FileView drops any cached text when moving
+    // to a workspace that has no mode file of its own, and forces a fresh read
+    // when revisiting the same workspace id.
+    workspaceModeFile.path = ""
+    workspaceModeFile.path = root.modesDir + "/" + workspaceId + ".lua"
+    return workspaceModeFile.text()
+  }
+
+  function tiledLayoutFor(workspaceId) {
+    var workspaces = Hyprland.workspaces.values
+    for (var i = 0; i < workspaces.length; i++) {
+      if (workspaces[i].id === workspaceId) {
+        var ipc = workspaces[i].lastIpcObject
+        return ipc && ipc.tiledLayout ? String(ipc.tiledLayout) : ""
+      }
+    }
+    return ""
+  }
+
+  function resolveMode(workspaceId) {
+    return DockModel.resolveWorkspaceMode(
+      root.readWorkspaceModeFile(workspaceId),
+      root.defaultModeText,
+      root.tiledLayoutFor(workspaceId)
+    )
+  }
 
   function isFloating(workspaceId) {
     return root.modes[workspaceId] === "floating"
@@ -354,56 +396,43 @@ Item {
   function readMode(workspaceId) {
     if (!(workspaceId >= 1) || root.readModes[workspaceId]) return
     root.readModes[workspaceId] = true
-    root.pendingModes.push(workspaceId)
-    root.readNextMode()
-  }
-
-  function readNextMode() {
-    if (modeProc.running || root.pendingModes.length === 0) return
-    root.modeProcWorkspace = root.pendingModes.shift()
-    root.modeProcGeneration = root.modeGeneration
-    modeProc.command = ["omarchy-hyprland-workspace-layout-current", String(root.modeProcWorkspace)]
-    modeProc.running = true
+    var mode = root.resolveMode(workspaceId)
+    if (root.modes[workspaceId] !== mode) {
+      var next = Object.assign({}, root.modes)
+      next[workspaceId] = mode
+      root.modes = next
+    }
   }
 
   function refresh() {
+    defaultModeFile.reload()
+    root.defaultModeText = defaultModeFile.text()
     root.readModes = ({})
-    root.pendingModes = []
-    root.modeGeneration++
+    var next = Object.assign({}, root.modes)
+    var changed = false
+    function update(id) {
+      if (!(id >= 1) || root.readModes[id]) return
+      root.readModes[id] = true
+      var mode = root.resolveMode(id)
+      if (next[id] !== mode) {
+        next[id] = mode
+        changed = true
+      }
+    }
     var monitors = Hyprland.monitors.values
     for (var i = 0; i < monitors.length; i++) {
-      if (monitors[i].activeWorkspace) root.readMode(monitors[i].activeWorkspace.id)
+      if (monitors[i].activeWorkspace) update(monitors[i].activeWorkspace.id)
     }
     // Read the rest ahead of time, so the dock shows or hides the moment the
     // user switches to one.
     var workspaces = Hyprland.workspaces.values
-    for (var j = 0; j < workspaces.length; j++) root.readMode(workspaces[j].id)
+    for (var j = 0; j < workspaces.length; j++) update(workspaces[j].id)
+    if (changed) root.modes = next
   }
 
   Component.onCompleted: {
     refresh()
     syncItemModel()
-  }
-
-  Process {
-    id: modeProc
-    stdout: StdioCollector {
-      onStreamFinished: {
-        var mode = text.trim()
-        // A read that started before a refresh may predate the change.
-        if (root.modeProcGeneration !== root.modeGeneration) return
-        // A failed read is tried again the next time it is asked for.
-        if (!mode) {
-          delete root.readModes[root.modeProcWorkspace]
-          return
-        }
-        var next = Object.assign({}, root.modes)
-        next[root.modeProcWorkspace] = mode
-        root.modes = next
-      }
-    }
-    // Deferred: the process still reports running while it signals exit.
-    onExited: Qt.callLater(root.readNextMode)
   }
 
   Connections {

@@ -152,6 +152,38 @@ assertEqual(dock.pickClickWindow('workspace', foot, 4), 2, 'a click on a workspa
 assertEqual(dock.pickClickWindow('workspace', foot, 3), 1, 'a click on a workspace app restores a minimized one rather than leaving for another workspace')
 assertEqual(dock.pickClickWindow('workspace', [foot[0], foot[2]], 3), -1, 'a click on a workspace app opens another when none is on this workspace')
 
+assertEqual(
+  dock.parseWorkspaceMode('o.workspace_mode({ workspace = "2", mode = "floating" })\n'),
+  'floating',
+  'dock parses a workspace mode file'
+)
+assertEqual(dock.parseWorkspaceMode(''), '', 'dock returns empty mode when a workspace file is empty or missing')
+assertEqual(
+  dock.parseDefaultMode('o.workspace_mode({ default = "scrolling" })\n'),
+  'scrolling',
+  'dock parses the default workspace layout file'
+)
+assertEqual(
+  dock.resolveWorkspaceMode('o.workspace_mode({ workspace = "1", mode = "floating" })', 'o.workspace_mode({ default = "dwindle" })', 'scrolling'),
+  'floating',
+  'a workspace mode file wins over default and tiledLayout'
+)
+assertEqual(
+  dock.resolveWorkspaceMode('', 'o.workspace_mode({ default = "floating" })', 'dwindle'),
+  'floating',
+  'the saved default layout wins over Hyprland tiledLayout'
+)
+assertEqual(
+  dock.resolveWorkspaceMode('', '', 'scrolling'),
+  'scrolling',
+  'Hyprland tiledLayout is used when no workspace layout files are saved'
+)
+assertEqual(
+  dock.resolveWorkspaceMode('', '', ''),
+  'dwindle',
+  'workspace layout falls back to dwindle when no source reports a mode'
+)
+
 const fs = require('fs')
 const vm = require('vm')
 const dockQml = fs.readFileSync(path.join(root, 'shell/plugins/dock/Dock.qml'), 'utf8')
