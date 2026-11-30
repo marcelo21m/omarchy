@@ -22,6 +22,19 @@ Item {
   readonly property string position: DockModel.normalizePosition(dockConfig.position)
   readonly property bool vertical: DockModel.isVertical(position)
   readonly property string visibility: DockModel.normalizeVisibility(dockConfig.visibility, dockConfig.autohide)
+  readonly property string background: DockModel.normalizeBackground(dockConfig.background, defaultDockConfig.background)
+  // The background Hyprland's dock-glassy blur toggle was last synced for. A
+  // background edited directly into shell.json skips the CLI, so the dock
+  // syncs Hyprland's blur itself, matching Bar.qml.
+  property string glassSyncedLook: ""
+
+  onBackgroundChanged: syncGlass()
+
+  function syncGlass() {
+    if (background === glassSyncedLook) return
+    glassSyncedLook = background
+    Util.execDetached("omarchy-dock sync-glass")
+  }
 
   // A dock being dragged by its apps button: the screen it is on, the edge it
   // would land on, and its size, for the outline that previews the move.
@@ -130,6 +143,7 @@ Item {
     for (var i = 0; i < root.items.length; i++) byKey[root.items[i].key] = root.items[i]
     return byKey
   }
+  readonly property int dividerIndex: DockModel.runningDividerIndex(root.items)
 
   function itemFor(key) {
     return root.itemsByKey[key] || null
@@ -450,6 +464,7 @@ Item {
   Component.onCompleted: {
     refresh()
     syncItemModel()
+    syncGlass()
   }
 
   Connections {

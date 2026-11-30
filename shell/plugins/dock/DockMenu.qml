@@ -116,7 +116,7 @@ PopupWindow {
   implicitWidth: Math.max(1, Math.ceil(popup.settingsMenu ? menu.width + popup.submenuMaxWidth - Style.normalBorderWidth : menu.width))
   implicitHeight: Math.max(1, Math.ceil(!popup.settingsMenu ? menu.height
     : popup.position === "bottom" ? Math.max(menu.height, popup.submenuMaxHeight)
-    : Math.max(menu.height, Style.spacing.popupRowHeight * 2 + popup.submenuMaxHeight)))
+    : Math.max(menu.height, Style.spacing.popupRowHeight * 3 + popup.submenuMaxHeight)))
 
   mask: Region {
     item: popup.visible ? menu : null
@@ -176,6 +176,7 @@ PopupWindow {
     interval: 200
     onTriggered: {
       var row = popup.pendingSubmenu === "position" ? positionRow
+        : popup.pendingSubmenu === "background" ? backgroundRow
         : popup.pendingSubmenu === "layout" ? layoutRow
         : visibilityRow
       if (row.hovered) popup.openSubmenu = popup.pendingSubmenu
@@ -216,6 +217,17 @@ PopupWindow {
         highlighted: popup.openSubmenu === "position"
         onHoveredChanged: if (hovered) popup.hoverSubmenu("position")
         onTriggered: popup.openSubmenu = "position"
+      }
+
+      PopupMenuRow {
+        id: backgroundRow
+        visible: popup.settingsMenu
+        text: Commons.I18n.t("dock.background")
+        submenu: true
+        submenuBefore: popup.submenuBefore
+        highlighted: popup.openSubmenu === "background"
+        onHoveredChanged: if (hovered) popup.hoverSubmenu("background")
+        onTriggered: popup.openSubmenu = "background"
       }
 
       PopupMenuRow {
@@ -284,6 +296,7 @@ PopupWindow {
       return width
     }
     readonly property Item row: popup.openSubmenu === "position" ? positionRow
+      : popup.openSubmenu === "background" ? backgroundRow
       : popup.openSubmenu === "layout" ? layoutRow
       : popup.openSubmenu === "visibility" ? visibilityRow
       : null
@@ -326,6 +339,22 @@ PopupWindow {
           checked: popup.position === modelData[0]
           onTriggered: {
             if (modelData[0] !== popup.position) popup.dockWindow.moveTo(modelData[0])
+            popup.dockWindow.closeMenu()
+          }
+        }
+      }
+
+      Repeater {
+        model: [["opaque", Commons.I18n.t("dock.backgroundOpaque")], ["glassy", Commons.I18n.t("dock.backgroundGlassy")], ["none", Commons.I18n.t("dock.backgroundClear")]]
+
+        delegate: PopupMenuRow {
+          required property var modelData
+
+          visible: popup.openSubmenu === "background"
+          text: modelData[1]
+          checked: !!popup.dock && popup.dock.background === modelData[0]
+          onTriggered: {
+            Util.execDetached("omarchy-dock background " + modelData[0])
             popup.dockWindow.closeMenu()
           }
         }

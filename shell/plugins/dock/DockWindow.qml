@@ -20,6 +20,15 @@ PanelWindow {
 
   readonly property string position: dock ? dock.position : "bottom"
   readonly property bool vertical: dock ? dock.vertical : false
+  readonly property string background: dock ? dock.background : "none"
+  readonly property bool hasBackground: background !== "none"
+  readonly property int dividerIndex: dock ? dock.dividerIndex : -1
+  // Cross-fade container colors on theme switches, matching Bar.qml.
+  property color barBackground: Commons.Color.bar.background
+  Behavior on barBackground { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
+  readonly property color glassBackground: Qt.rgba(barBackground.r, barBackground.g, barBackground.b, Math.min(barBackground.a, 0.35))
+  property color barText: Commons.Color.bar.text
+  Behavior on barText { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
   readonly property var monitor: Hyprland.monitorFor(screen)
   readonly property var workspace: monitor ? monitor.activeWorkspace : null
   readonly property int workspaceId: workspace ? workspace.id : -1
@@ -57,6 +66,8 @@ PanelWindow {
   readonly property bool contentShown: shown && !tucked
 
   readonly property int gap: Style.spacing.xs
+  readonly property int edgeGap: hasBackground ? Style.spacing.sm : gap
+  readonly property int pillPadAlong: Style.spacing.xs
   readonly property int iconSize: Math.round(36 * Style.fontScale)
   readonly property real maxIconScale: 1.15
   readonly property int iconPixelSize: DockModel.iconPixelSize(window.iconSize, window.maxIconScale, window.screen ? window.screen.devicePixelRatio : 1)
@@ -71,9 +82,9 @@ PanelWindow {
   // so this surface never reserves room for them.
   readonly property real mistReach: window.slotSize * 0.75
   readonly property real mistDepth: window.gap + window.slotSize * 1.9
-  readonly property int edgeTriggerMargin: Math.round((window.slotSize + window.gap) / 2)
-  readonly property int surfaceSidePad: Math.ceil(Math.max(mistReach, edgeTriggerMargin))
-  readonly property int surfaceDepth: Math.ceil(Math.max(mistDepth, window.gap + window.slotSize + edgeTriggerMargin))
+  readonly property int edgeTriggerMargin: Math.round((window.slotSize + window.edgeGap) / 2)
+  readonly property int surfaceSidePad: Math.ceil(Math.max(window.hasBackground ? window.edgeTriggerMargin + window.pillPadAlong : mistReach, edgeTriggerMargin))
+  readonly property int surfaceDepth: Math.ceil(window.hasBackground ? window.edgeGap + window.slotSize + edgeTriggerMargin : Math.max(mistDepth, window.edgeGap + window.slotSize + edgeTriggerMargin))
   readonly property real bodyX: body.x
   readonly property real bodyY: body.y
   readonly property real bodyWidth: body.width
@@ -292,7 +303,7 @@ PanelWindow {
   implicitHeight: Math.max(1, window.vertical ? Math.ceil(body.height + window.surfaceSidePad * 2) : window.surfaceDepth)
 
   mask: Region {
-    item: window.contentShown ? body : null
+    item: window.contentShown ? (window.hasBackground ? pill : body) : null
 
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
   }
@@ -317,7 +328,7 @@ PanelWindow {
     id: edgeTrigger
 
     readonly property int margin: window.edgeTriggerMargin
-    readonly property int depth: window.tucked ? (window.gap + Style.spacing.xxs) * 2 : window.gap + window.slotSize + margin
+    readonly property int depth: window.tucked ? (window.edgeGap + Style.spacing.xxs) * 2 : window.edgeGap + window.slotSize + margin
     readonly property int length: (window.vertical ? body.height : body.width) + margin * 2
 
     x: window.position === "left" ? 0 : window.position === "right" ? window.width - depth : body.x - margin
@@ -361,8 +372,8 @@ PanelWindow {
     Component.onCompleted: placeDense()
     property color tint: Commons.Color.background
 
-    visible: window.present && opacity > 0
-    opacity: 1 - body.tuck / (window.slotSize + window.gap)
+    visible: !window.hasBackground && window.present && opacity > 0
+    opacity: 1 - body.tuck / (window.slotSize + window.edgeGap)
     x: window.vertical ? (window.position === "left" ? 0 : window.width - width) : body.x - reach
     y: window.vertical ? body.y - reach : (window.position === "top" ? 0 : window.height - height)
     width: window.vertical ? depth : body.width + reach * 2
@@ -447,7 +458,7 @@ PanelWindow {
     // one arriving with a switch of workspace, is where it belongs at once.
     // Switching happens all day, and a dock sliding off as the windows come
     // in says nothing about where either went.
-    readonly property real tuckTarget: window.tucked ? window.slotSize + window.gap : 0
+    readonly property real tuckTarget: window.tucked ? window.slotSize + window.edgeGap : 0
     property real tuck: 0
     // The workspace the dock has been placed on. It follows a switch only
     // once everything the switch changes has settled, so whatever comes of
@@ -503,12 +514,45 @@ PanelWindow {
       easing.type: Easing.OutCubic
     }
 
-    x: window.position === "left" ? window.gap - tuck
-      : window.position === "right" ? window.width - width - window.gap + tuck
+    x: window.position === "left" ? window.edgeGap - tuck
+      : window.position === "right" ? window.width - width - window.edgeGap + tuck
       : Math.round((window.width - width) / 2)
-    y: window.position === "top" ? window.gap - tuck
-      : window.position === "bottom" ? window.height - height - window.gap + tuck
+    y: window.position === "top" ? window.edgeGap - tuck
+      : window.position === "bottom" ? window.height - height - window.edgeGap + tuck
       : Math.round((window.height - height) / 2)
+
+    // GPU-rendered themed pill container for glassy and opaque modes. Lives
+    // inside body so it slides and dims with the icon strip, and hides once
+    // fully tucked so Hyprland blurs nothing while auto-hidden.
+    Rectangle {
+      id: pill
+      z: -1
+      visible: window.hasBackground && window.present && body.tuck < window.slotSize + window.edgeGap
+      x: window.vertical ? 0 : -window.pillPadAlong
+      y: window.vertical ? -window.pillPadAlong : 0
+      width: window.vertical ? parent.width : parent.width + window.pillPadAlong * 2
+      height: window.vertical ? parent.height + window.pillPadAlong * 2 : parent.height
+      radius: Style.cornerRadius > 0
+        ? Math.min(Math.round(Math.min(width, height) / 2), Math.max(Style.cornerRadius, Style.space(12)))
+        : 0
+      color: window.background === "glassy" ? window.glassBackground : window.barBackground
+      border.width: Style.normalBorderWidth
+      border.color: Util.alpha(window.barText, window.background === "glassy" ? 0.14 : 0.16)
+    }
+
+    // Subtle hairline separating pinned apps from unpinned running apps when
+    // both sections exist and slots are not shifting during a drag.
+    Rectangle {
+      id: runningDivider
+      readonly property int length: Math.round(window.iconSize * 0.6)
+      visible: window.dividerIndex > 0 && !window.dragging && window.insertIndex < 0
+      x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize
+      y: window.vertical ? (1 + window.dividerIndex) * window.slotSize : Math.round((parent.height - length) / 2)
+      width: window.vertical ? length : 1
+      height: window.vertical ? 1 : length
+      radius: 0.5
+      color: Util.alpha(window.barText, 0.22)
+    }
 
     HoverHandler {
       id: bodyHover

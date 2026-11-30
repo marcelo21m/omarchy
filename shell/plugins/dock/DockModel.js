@@ -19,6 +19,35 @@ function normalizeVisibility(value, autohide) {
   return autohide === true ? "hidden" : "first-app"
 }
 
+// The dock container style: bare icons over soft mist, frosted glass pill, or
+// solid themed pill. Mirrors omarchy bar background.
+var BACKGROUNDS = ["none", "glassy", "opaque"]
+
+function normalizeBackground(value, fallback) {
+  var background = String(value || "").trim().toLowerCase()
+  if (BACKGROUNDS.indexOf(background) >= 0) return background
+  var defaultBackground = String(fallback || "").trim().toLowerCase()
+  return BACKGROUNDS.indexOf(defaultBackground) >= 0 ? defaultBackground : "none"
+}
+
+// Slot index where unpinned running apps begin after a contiguous pinned
+// section, or -1 when there is no clean pinned/running boundary.
+function runningDividerIndex(items) {
+  var list = items || []
+  var sawPinned = false
+  var firstUnpinned = -1
+  for (var i = 0; i < list.length; i++) {
+    var pinned = !!(list[i] && list[i].pinned)
+    if (pinned) {
+      if (firstUnpinned >= 0) return -1
+      sawPinned = true
+    } else if (firstUnpinned < 0) {
+      firstUnpinned = i
+    }
+  }
+  return sawPinned && firstUnpinned > 0 ? firstUnpinned : -1
+}
+
 // The screen edge a point is closest to, for the dock dragged by its apps
 // button. The bar's edge is left out: the dock would sit on top of the bar.
 function nearestEdge(x, y, width, height, excluded) {
@@ -359,6 +388,8 @@ if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
     normalizeVisibility: normalizeVisibility,
+    normalizeBackground: normalizeBackground,
+    runningDividerIndex: runningDividerIndex,
     isVertical: isVertical,
     windowOrigin: windowOrigin,
     nearestEdge: nearestEdge,
