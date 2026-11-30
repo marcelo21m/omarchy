@@ -383,6 +383,21 @@ omarchy_dock sync-glass
 omarchy_dock background none >/dev/null
 pass "dock background is set, cycled, and synced with Hyprland blur through omarchy-dock"
 
+[[ $(omarchy_dock magnification) == "off" ]] || fail "dock magnification defaults to off"
+omarchy_dock magnification on >/dev/null
+jq -e '.dock.magnification == true' "$home/.config/omarchy/shell.json" >/dev/null ||
+  fail "dock magnification on is saved" "$(cat "$home/.config/omarchy/shell.json")"
+[[ $(omarchy_dock magnification) == "on" ]] || fail "dock magnification reads back on"
+omarchy_dock magnification toggle >/dev/null
+[[ $(omarchy_dock magnification) == "off" ]] || fail "dock magnification toggle disables when on"
+omarchy_dock magnification toggle >/dev/null
+[[ $(omarchy_dock magnification) == "on" ]] || fail "dock magnification toggle enables when off"
+if omarchy_dock magnification huge 2>/dev/null; then
+  fail "dock magnification rejects unknown values"
+fi
+omarchy_dock magnification off >/dev/null
+pass "dock magnification is set, toggled, and read through omarchy-dock"
+
 default_pins=$(jq -r '.dock.pinned[]' "$ROOT/config/omarchy/shell.json" | paste -sd " ")
 [[ -n $default_pins && $(omarchy_dock pinned | paste -sd " ") == "$default_pins" ]] || fail "dock pins start from the defaults"
 omarchy_dock unpin spotify >/dev/null

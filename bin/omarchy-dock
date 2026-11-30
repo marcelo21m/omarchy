@@ -4,12 +4,13 @@
 # omarchy:group=dock
 # omarchy:subcommand=position [top|bottom|left|right] — Set the dock position, or print it when given none
 # omarchy:subcommand=background [opaque|glassy|none|cycle] — Set the dock background, or print it when given none
+# omarchy:subcommand=magnification [on|off|toggle] — Magnify dock icons under the pointer, or print the setting when given none
 # omarchy:subcommand=visibility [always|first-app|hidden|off] — Keep the dock out always, until the workspace has a window, or only while the pointer is at its edge, or turn it off; prints the setting when given none
 # omarchy:subcommand=pinned [<desktop-id>...] — Set the pinned apps in dock order, or print them
 # omarchy:subcommand=pin <desktop-id> — Keep an app in the dock
 # omarchy:subcommand=unpin <desktop-id> — Remove an app from the dock
 # omarchy:subcommand=defaults — Restore the default dock settings and pinned apps
-# omarchy:examples=omarchy dock position left | omarchy dock background glassy | omarchy dock visibility always | omarchy dock pin folio
+# omarchy:examples=omarchy dock position left | omarchy dock background glassy | omarchy dock magnification on | omarchy dock visibility always | omarchy dock pin folio
 
 set -euo pipefail
 
@@ -26,6 +27,8 @@ Usage: omarchy dock <command> [args...]
                                        behind the dock blurred, cycle steps
                                        none, glassy, opaque; prints the
                                        current one when given none
+  magnification [on|off|toggle]        Magnify dock icons under the pointer;
+                                       prints on or off when given none
   visibility [always|first-app|hidden|off]
                                        When the dock is out: always, until the
                                        workspace has a window, only while the
@@ -113,6 +116,37 @@ sync_glass() {
 
     omarchy-restart-hyprctl
   ) 9>"$lock"
+}
+
+current_magnification() {
+  jq -r 'if .dock.magnification == true then "on" else "off" end' "$(source_file)"
+}
+
+cmd_magnification() {
+  if (( $# == 0 )); then
+    current_magnification
+    return
+  fi
+
+  local state="$1"
+  (( $# == 1 )) || fail "magnification takes a single value"
+  [[ $state =~ ^(on|off|toggle)$ ]] || fail "magnification must be on, off, or toggle"
+
+  if [[ $state == "toggle" ]]; then
+    if [[ $(current_magnification) == "on" ]]; then
+      state="off"
+    else
+      state="on"
+    fi
+  fi
+
+  if [[ $state == "on" ]]; then
+    commit "$NORMALIZE | .dock.magnification = true"
+    echo "Dock magnification enabled"
+  else
+    commit "$NORMALIZE | .dock.magnification = false"
+    echo "Dock magnification disabled"
+  fi
 }
 
 # Minimized windows wait for the dock to bring them back, so with it turned off
@@ -205,6 +239,7 @@ case "$command" in
   # Internal: the shell runs this when it loads a dock background, so one set
   # by editing shell.json gets its blur too.
   sync-glass) sync_glass || fail "could not change the blur behind the dock" ;;
+  magnification) cmd_magnification "$@" ;;
   visibility) cmd_visibility "$@" ;;
   pinned) cmd_pinned "$@" ;;
   pin) cmd_pin "$@" ;;

@@ -261,6 +261,12 @@
   "appearance.dock.background.clear": {
     "label": "Clear Dock"
   },
+  "appearance.dock.magnification-on": {
+    "label": "Magnify Dock On"
+  },
+  "appearance.dock.magnification-off": {
+    "label": "Magnify Dock Off"
+  },
   "appearance.dock.position": {
     "label": "Dock Position"
   },
