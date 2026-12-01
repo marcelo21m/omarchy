@@ -31,6 +31,7 @@ Item {
   readonly property bool blurred: background !== "none" && visibility !== "off"
   onBlurredChanged: Util.execDetached("omarchy-dock sync-glass")
   readonly property bool labels: dockConfig.labels === true
+  readonly property bool magnification: dockConfig.magnification === true
 
   // A dock being dragged by its apps button: the screen it is on, the edge it
   // would land on, and its size, for the outline that previews the move.

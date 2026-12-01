@@ -67,6 +67,7 @@ PopupWindow {
     : openSubmenu === "visibility" ? visibilityRow
     : openSubmenu === "background" ? backgroundRow
     : openSubmenu === "labels" ? labelsRow
+    : openSubmenu === "magnification" ? magnificationRow
     : null
   readonly property bool submenuVisible: open && settingsMenu && !!activeSubmenuRow
 
@@ -247,6 +248,17 @@ PopupWindow {
       }
 
       PopupMenuRow {
+        id: magnificationRow
+        visible: popup.latchedSettings
+        text: Commons.I18n.t("dock.magnification")
+        submenu: true
+        submenuBefore: popup.latchedSubmenuBefore
+        highlighted: popup.openSubmenu === "magnification"
+        onHoveredChanged: if (hovered) popup.openSubmenu = "magnification"
+        onTriggered: popup.openSubmenu = "magnification"
+      }
+
+      PopupMenuRow {
         visible: popup.hasEntry && popup.running
         text: Commons.I18n.t("dock.newWindow")
         onTriggered: {
@@ -378,16 +390,23 @@ PopupWindow {
       }
 
       Repeater {
-        model: [["on", Commons.I18n.t("dock.labelsOn")], ["off", Commons.I18n.t("dock.labelsOff")]]
+        id: toggleRepeater
+        readonly property var activeToggle: popup.openSubmenu === "labels"
+          ? { key: "labels", onLabel: Commons.I18n.t("dock.labelsOn"), offLabel: Commons.I18n.t("dock.labelsOff"), enabled: !!popup.dock && popup.dock.labels }
+          : popup.openSubmenu === "magnification"
+          ? { key: "magnification", onLabel: Commons.I18n.t("dock.magnificationOn"), offLabel: Commons.I18n.t("dock.magnificationOff"), enabled: !!popup.dock && popup.dock.magnification }
+          : null
+
+        model: activeToggle ? [["on", activeToggle.onLabel], ["off", activeToggle.offLabel]] : []
 
         delegate: PopupMenuRow {
           required property var modelData
 
-          visible: popup.openSubmenu === "labels"
+          visible: true
           text: modelData[1]
-          checked: !!popup.dock && popup.dock.labels === (modelData[0] === "on")
+          checked: !!toggleRepeater.activeToggle && toggleRepeater.activeToggle.enabled === (modelData[0] === "on")
           onTriggered: {
-            Util.execDetached("omarchy-dock labels " + modelData[0])
+            Util.execDetached("omarchy-dock " + toggleRepeater.activeToggle.key + " " + modelData[0])
             popup.dockWindow.closeMenu()
           }
         }

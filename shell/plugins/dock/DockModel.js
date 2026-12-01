@@ -13,6 +13,99 @@ function normalizePosition(value) {
 // autohide instead, which hid it always.
 var VISIBILITIES = ["always", "first-app", "hidden", "off"]
 
+// Raised-cosine hover magnification along the dock: peak scale at the pointer
+// and influence radius measured in slots.
+var MAGNIFICATION_SCALE = 1.55
+var MAGNIFICATION_RADIUS_SLOTS = 2.4
+
+// Maximum single-side expansion along the dock axis and inward across it, so
+// DockWindow can size its layer surface once without resizing during hover.
+function magnificationExpansion(iconSize, maxScale, radiusSlots) {
+  var icon = Math.max(0, Number(iconSize) || 0)
+  var peak = Math.max(1, Number(maxScale) || 1)
+  var radius = Math.max(0, Number(radiusSlots) || 0)
+  if (icon === 0 || peak <= 1 || radius <= 0) return { alongHalf: 0, across: 0 }
+  var delta = (peak - 1) * icon
+  return {
+    alongHalf: Math.ceil(((radius + 0.5) * delta) / 2),
+    across: Math.ceil(delta)
+  }
+}
+
+// Raised-cosine magnification solver. Returns per-slot scale, extra extent,
+// symmetric translate shift, and total extra dock length.
+function magnificationLayout(slotCount, pointerPos, slotSize, iconSize, maxScale, radiusSlots, blend) {
+  var count = Math.max(0, Math.floor(Number(slotCount) || 0))
+  var scales = []
+  var extras = []
+  var shifts = []
+  var b = Math.max(0, Math.min(1, Number(blend) || 0))
+  var sSize = Number(slotSize) || 0
+  var iSize = Number(iconSize) || 0
+  var peak = Math.max(1, Number(maxScale) || 1)
+  var radius = Math.max(0, Number(radiusSlots) || 0) * sSize
+
+  if (count === 0 || b <= 0 || sSize <= 0 || iSize <= 0 || peak <= 1 || radius <= 0) {
+    for (var k = 0; k < count; k++) {
+      scales.push(1)
+      extras.push(0)
+      shifts.push(0)
+    }
+    return { scales: scales, extras: extras, shifts: shifts, totalExtra: 0 }
+  }
+
+  var totalExtra = 0
+  for (var i = 0; i < count; i++) {
+    var center = (i + 0.5) * sSize
+    var dist = Math.abs(center - pointerPos)
+    var weight = dist < radius ? 0.5 * (1 + Math.cos((Math.PI * dist) / radius)) : 0
+    var scale = 1 + (peak - 1) * weight * b
+    var extra = (scale - 1) * iSize
+    scales.push(scale)
+    extras.push(extra)
+    totalExtra += extra
+  }
+
+  var running = 0
+  for (var j = 0; j < count; j++) {
+    shifts.push(-totalExtra / 2 + running + extras[j] / 2)
+    running += extras[j]
+  }
+
+  return {
+    scales: scales,
+    extras: extras,
+    shifts: shifts,
+    totalExtra: totalExtra
+  }
+}
+
+// Interactive hit rectangle for one magnified slot, in body-local coordinates
+// (rounded outward to integer logical pixels when used for Wayland input
+// masks). Shared by each slot's MouseArea and DockWindow's input mask so every
+// enlarged target is clickable and transparent space outside it passes through.
+function magnifiedSlotRect(slotIndex, shift, extra, slotSize, position) {
+  var sSize = Number(slotSize) || 0
+  var ex = Math.max(0, Number(extra) || 0)
+  var sh = Number(shift) || 0
+  var base = slotIndex * sSize
+  var vert = isVertical(position)
+  if (vert) {
+    return {
+      x: position === "right" ? -ex : 0,
+      y: base + sh - ex / 2,
+      width: sSize + ex,
+      height: sSize + ex
+    }
+  }
+  return {
+    x: base + sh - ex / 2,
+    y: position === "bottom" ? -ex : 0,
+    width: sSize + ex,
+    height: sSize + ex
+  }
+}
+
 function normalizeVisibility(value, autohide) {
   var visibility = String(value || "").trim().toLowerCase()
   if (VISIBILITIES.indexOf(visibility) >= 0) return visibility
@@ -340,6 +433,11 @@ if (typeof module !== "undefined") {
   module.exports = {
     normalizePosition: normalizePosition,
     normalizeVisibility: normalizeVisibility,
+    MAGNIFICATION_SCALE: MAGNIFICATION_SCALE,
+    MAGNIFICATION_RADIUS_SLOTS: MAGNIFICATION_RADIUS_SLOTS,
+    magnificationExpansion: magnificationExpansion,
+    magnificationLayout: magnificationLayout,
+    magnifiedSlotRect: magnifiedSlotRect,
     isVertical: isVertical,
     nearestEdge: nearestEdge,
     normalizeId: normalizeId,

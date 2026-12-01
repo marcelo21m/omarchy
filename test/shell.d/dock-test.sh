@@ -283,6 +283,30 @@ assertEqual(
   'scrolling does nothing when an app only has minimized windows'
 )
 
+assertDeepEqual(
+  dock.magnificationExpansion(36, 1.55, 2.4),
+  { alongHalf: 29, across: 20 },
+  'a magnified dock reserves fixed headroom along and inward from its edge'
+)
+const magRest = dock.magnificationLayout(5, 120, 60, 36, 1.55, 2.4, 0)
+assertDeepEqual(magRest.scales, [1, 1, 1, 1, 1], 'icons stay at unit scale when magnification is at rest')
+assertEqual(magRest.totalExtra, 0, 'the dock adds no extra length when magnification is at rest')
+
+const magMid = dock.magnificationLayout(5, 150, 60, 36, 1.55, 2.4, 1)
+assertEqual(Math.round(magMid.scales[2] * 100), 155, 'the icon under the pointer reaches peak magnification')
+assertEqual(Math.round(magMid.shifts[2] * 1000), 0, 'the centered icon under the pointer stays centered')
+assertEqual(Math.round((magMid.shifts[0] + magMid.shifts[4]) * 1000), 0, 'symmetric neighbors shift outward equally')
+assertDeepEqual(
+  dock.magnifiedSlotRect(2, 0, 20, 60, 'bottom'),
+  { x: 110, y: -20, width: 80, height: 80 },
+  'a magnified bottom slot extends inward by its exact growth so raised icons stay clickable'
+)
+assertDeepEqual(
+  dock.magnifiedSlotRect(0, -10, 0, 60, 'bottom'),
+  { x: -10, y: 0, width: 60, height: 60 },
+  'an unscaled slot adds zero inward hit height so clicks above it pass through'
+)
+
 JS
 
 home="$TMPDIR/home"

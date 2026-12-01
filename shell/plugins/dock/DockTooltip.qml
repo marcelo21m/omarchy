@@ -35,31 +35,42 @@ PopupWindow {
   readonly property Item shownSlot: shownTarget ? shownTarget.slot : null
   readonly property string shownLabel: shownTarget ? String(shownTarget.label || "") : ""
   property int requestId: 0
+  // Track integer icon displacement while revealed so moving inside an enlarged
+  // slot keeps the label centered over its icon without repositioning on close.
+  readonly property int roundedShift: shownSlot ? Math.round(Number(shownSlot.magShift || 0)) : 0
+  onRoundedShiftChanged: {
+    if (!tooltip.visible || !tooltip.shownSlot || !tooltip.revealed) return
+    // qmllint disable unresolved-type
+    tooltip.anchor.updateAnchor()
+    // qmllint enable unresolved-type
+  }
 
   // Keep anchor.rect strictly inside dockWindow (per xdg-shell) and project
-  // inward from the dock body using cardinal edges and gravity. Computed only
-  // on anchoring so unmapping never snaps a closing popup to (0, 0) during
-  // compositor fade-out.
+  // inward from the dock body (plus peak magnification headroom) using
+  // cardinal edges and gravity. Computed only on anchoring so unmapping never
+  // snaps a closing popup to (0, 0) during compositor fade-out.
   function updateAnchorRect() {
     var win = tooltip.dockWindow
     var slot = tooltip.shownSlot
     if (!win || !slot) return
 
     var center = slot.mapToItem(win.contentItem, slot.width / 2, slot.height / 2)
+    var extra = win.magExpansion ? Number(win.magExpansion.across || 0) : 0
+    var shift = Number(slot.magShift || 0)
     var maxX = Math.max(0, win.width - 1)
     var maxY = Math.max(0, win.height - 1)
 
     // qmllint disable unresolved-type
     tooltip.anchor.rect.x = tooltip.position === "left"
-      ? Math.min(maxX, Math.round(win.bodyX + win.bodyWidth + tooltip.gap))
+      ? Math.min(maxX, Math.round(win.bodyX + win.bodyWidth + extra + tooltip.gap))
       : tooltip.position === "right"
-      ? Math.max(0, Math.round(win.bodyX - tooltip.gap))
-      : Math.max(0, Math.min(maxX, Math.round(center.x)))
+      ? Math.max(0, Math.round(win.bodyX - extra - tooltip.gap))
+      : Math.max(0, Math.min(maxX, Math.round(center.x + shift)))
     tooltip.anchor.rect.y = tooltip.position === "top"
-      ? Math.min(maxY, Math.round(win.bodyY + win.bodyHeight + tooltip.gap))
+      ? Math.min(maxY, Math.round(win.bodyY + win.bodyHeight + extra + tooltip.gap))
       : tooltip.position === "bottom"
-      ? Math.max(0, Math.round(win.bodyY - tooltip.gap))
-      : Math.max(0, Math.min(maxY, Math.round(center.y)))
+      ? Math.max(0, Math.round(win.bodyY - extra - tooltip.gap))
+      : Math.max(0, Math.min(maxY, Math.round(center.y + shift)))
     // qmllint enable unresolved-type
   }
 

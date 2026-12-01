@@ -41,6 +41,8 @@ PanelWindow {
   // An auto dock is glassy once its workspace has a window, and clear on
   // the wallpaper of an empty one.
   readonly property bool glassy: !!dock && (dock.background === "glassy" || (dock.background === "auto" && occupied))
+  readonly property bool magnification: !!dock && dock.magnification
+  readonly property bool magnificationActive: magnification && !Style.reduceMotion
   readonly property bool present: !!dock && dock.visibility !== "off" && (floating || !!workspace)
   readonly property bool shown: present && fullscreenMode < 2
   // A hidden dock waits off screen until the pointer reaches its edge, and
@@ -63,16 +65,68 @@ PanelWindow {
   readonly property int slotSize: iconSize + iconInset * 2
   // An app that is starting pulses down to this.
   readonly property real pulseOpacity: 0.7
+  readonly property real maxIconScale: magnificationActive ? DockModel.MAGNIFICATION_SCALE : 1.15
+  readonly property var magExpansion: magnificationActive
+    ? DockModel.magnificationExpansion(iconSize, maxIconScale, DockModel.MAGNIFICATION_RADIUS_SLOTS)
+    : ({ alongHalf: 0, across: 0 })
   // Geometry shared by the tight layer surface and auto-hide trigger zone.
   // Context menus live in DockMenu (an on-demand PopupWindow), so this surface
-  // never reserves room for them.
+  // never reserves room for them. Magnification headroom is reserved once
+  // when enabled so hover never resizes the layer surface.
   readonly property int edgeTriggerMargin: Math.round((window.slotSize + window.gap) / 2)
-  readonly property int surfaceSidePad: edgeTriggerMargin
-  readonly property int surfaceDepth: window.gap + window.slotSize + edgeTriggerMargin
+  readonly property int surfaceSidePad: Math.max(edgeTriggerMargin, window.magExpansion.alongHalf + Style.spacing.xs)
+  readonly property int surfaceDepth: window.gap + window.slotSize + Math.max(edgeTriggerMargin, window.magExpansion.across + Style.spacing.xs)
   readonly property real bodyX: body.x
   readonly property real bodyY: body.y
   readonly property real bodyWidth: body.width
   readonly property real bodyHeight: body.height
+
+  // Pointer position along the dock axis (in body coordinates), coalesced to
+  // at most one update per frame while tracking, and one blend factor driving
+  // every slot and the optional backdrop shelf in lockstep.
+  property real magPointer: 0
+  property real pendingMagPointer: 0
+  property bool magPointerDirty: false
+
+  function updateMagPointer(bodyPoint) {
+    if (!window.magnificationActive || window.dragging) return
+    var pos = window.vertical ? bodyPoint.y : bodyPoint.x
+    var span = window.vertical ? body.height : body.width
+    var clamped = Math.max(0, Math.min(span, pos))
+    if (!window.magTracking) {
+      window.magPointer = clamped
+      window.pendingMagPointer = clamped
+      window.magPointerDirty = false
+    } else if (clamped !== window.pendingMagPointer) {
+      window.pendingMagPointer = clamped
+      window.magPointerDirty = true
+    }
+  }
+
+  FrameAnimation {
+    running: window.magPointerDirty && window.magTracking
+    onTriggered: {
+      window.magPointer = window.pendingMagPointer
+      window.magPointerDirty = false
+    }
+  }
+
+  readonly property int magCenterSlot: Math.floor(window.magPointer / Math.max(1, window.slotSize))
+  readonly property bool magTracking: window.magnificationActive && window.contentShown
+    && bodyHover.hovered
+    && !window.hoverStale && !window.dragging && !window.movingDock && !window.menuOpen && window.insertIndex < 0
+  readonly property real magBlendTarget: window.magTracking ? 1 : 0
+  property real magBlend: magBlendTarget
+  Behavior on magBlend {
+    NumberAnimation {
+      duration: Style.duration(window.magBlendTarget > 0 ? 180 : 120)
+      easing.type: Easing.Bezier
+      easing.bezierCurve: Style.easeOut
+    }
+  }
+  readonly property var magLayout: window.magnificationActive && window.magBlend > 0
+    ? DockModel.magnificationLayout(appRepeater.count + 1, window.magPointer, window.slotSize, window.iconSize, window.maxIconScale, DockModel.MAGNIFICATION_RADIUS_SLOTS, window.magBlend)
+    : ({ scales: [], extras: [], shifts: [], totalExtra: 0 })
   // Icons pop away from the screen edge.
   readonly property int popOrigin: position === "top" ? Item.Top
     : position === "left" ? Item.Left
@@ -300,8 +354,13 @@ PanelWindow {
     : window.surfaceDepth
 
   mask: Region {
-    item: window.contentShown ? body : null
+    item: window.contentShown ? bodyRowBounds : null
 
+    Region { item: window.contentShown && magSlot0.active ? magSlot0 : null }
+    Region { item: window.contentShown && magSlot1.active ? magSlot1 : null }
+    Region { item: window.contentShown && magSlot2.active ? magSlot2 : null }
+    Region { item: window.contentShown && magSlot3.active ? magSlot3 : null }
+    Region { item: window.contentShown && magSlot4.active ? magSlot4 : null }
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
   }
 
@@ -342,6 +401,48 @@ PanelWindow {
     }
   }
 
+  // Interactive hit regions derived from the exact per-slot rectangles the
+  // solver gives each MouseArea: bodyRowBounds stays flush with the icon row
+  // (plus horizontal/vertical expansion along the dock axis), while each
+  // MagSlotMask mirrors one magnified slot's raised hit box so clicks pass
+  // through transparent space above unscaled slots and shoulders.
+  Item {
+    id: bodyRowBounds
+
+    readonly property real expandHalf: window.magnificationActive && !window.dragging ? Math.ceil(window.magLayout.totalExtra / 2) : 0
+    x: window.vertical ? Math.floor(body.x) : Math.floor(body.x - expandHalf)
+    y: window.vertical ? Math.floor(body.y - expandHalf) : Math.floor(body.y)
+    width: window.vertical ? Math.ceil(body.width) : Math.ceil(body.width + expandHalf * 2)
+    height: window.vertical ? Math.ceil(body.height + expandHalf * 2) : Math.ceil(body.height)
+  }
+
+  component MagSlotMask: Item {
+    id: slotMask
+
+    required property int offset
+    readonly property int slotIdx: window.magCenterSlot + offset
+    readonly property int slotCount: appRepeater.count + 1
+    readonly property real extra: slotIdx >= 0 && slotIdx < slotCount && window.magLayout.extras[slotIdx] !== undefined
+      ? window.magLayout.extras[slotIdx] : 0
+    readonly property real shift: slotIdx >= 0 && slotIdx < slotCount && window.magLayout.shifts[slotIdx] !== undefined
+      ? window.magLayout.shifts[slotIdx] : 0
+    readonly property bool active: window.magnificationActive && !window.dragging && extra > 0
+    readonly property var hitRect: active
+      ? DockModel.magnifiedSlotRect(slotIdx, shift, extra, window.slotSize, window.position)
+      : ({ x: 0, y: 0, width: 0, height: 0 })
+
+    x: Math.floor(body.x + hitRect.x)
+    y: Math.floor(body.y + hitRect.y)
+    width: Math.ceil(body.x + hitRect.x + hitRect.width) - x
+    height: Math.ceil(body.y + hitRect.y + hitRect.height) - y
+  }
+
+  MagSlotMask { id: magSlot0; offset: -2 }
+  MagSlotMask { id: magSlot1; offset: -1 }
+  MagSlotMask { id: magSlot2; offset: 0 }
+  MagSlotMask { id: magSlot3; offset: 1 }
+  MagSlotMask { id: magSlot4; offset: 2 }
+
   // A glassy dock stands its icons on a see-through shelf of the theme's
   // background, which Hyprland blurs behind (the dock-glassy toggle, as for a
   // glassy bar); a clear one leaves them bare on whatever is under them. An
@@ -357,6 +458,7 @@ PanelWindow {
   Rectangle {
     readonly property int inset: window.iconInset - Style.spacing.sm
     readonly property int past: Style.spacing.xxs
+    readonly property real expand: window.magnificationActive ? window.magLayout.totalExtra : 0
 
     id: shelf
 
@@ -384,10 +486,10 @@ PanelWindow {
     opacity: body.opacity
     color: Util.alpha(Commons.Color.background, 0.35)
     radius: Math.round(window.slotSize * 0.2)
-    x: window.vertical ? body.x : body.x - past
-    y: window.vertical ? body.y - past : body.y + inset
-    width: window.vertical ? body.width : body.width + past * 2
-    height: window.vertical ? body.height + past * 2 : body.height - inset * 2
+    x: window.vertical ? body.x : body.x - past - expand / 2
+    y: window.vertical ? body.y - past - expand / 2 : body.y + inset
+    width: window.vertical ? body.width : body.width + past * 2 + expand
+    height: window.vertical ? body.height + past * 2 + expand : body.height - inset * 2
   }
 
   Item {
@@ -469,9 +571,14 @@ PanelWindow {
 
     HoverHandler {
       id: bodyHover
+      // Reach across both the shifted end slots and the raised upper band of
+      // magnified icons (constrained by window.mask so transparent space
+      // outside active slot rects still passes through).
+      margin: window.magnificationActive ? Math.max(window.magExpansion.alongHalf, window.magExpansion.across) : 0
       onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
       // Only a real move clears it: the release itself reports the pointer too.
       onPointChanged: {
+        window.updateMagPointer(point.position)
         if (!window.hoverStale || window.dragging) return
         var at = point.position
         if (Math.hypot(at.x - window.dropPoint.x, at.y - window.dropPoint.y) > Style.space(4)) window.hoverStale = false
@@ -497,6 +604,10 @@ PanelWindow {
   component Slot: Item {
     id: slot
 
+    property int slotIndex: 0
+    readonly property real magScale: window.magLayout.scales[slotIndex] !== undefined ? window.magLayout.scales[slotIndex] : 1
+    readonly property real magExtra: window.magLayout.extras[slotIndex] !== undefined ? window.magLayout.extras[slotIndex] : 0
+    readonly property real magShift: window.magLayout.shifts[slotIndex] !== undefined ? window.magLayout.shifts[slotIndex] : 0
     // Only the dragged icon is lifted while a drag is on; none of the others
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
@@ -508,7 +619,13 @@ PanelWindow {
 
     MouseArea {
       id: mouse
-      anchors.fill: parent
+      readonly property var hitRect: window.magnificationActive && !window.dragging
+        ? DockModel.magnifiedSlotRect(0, slot.magShift, slot.magExtra, window.slotSize, window.position)
+        : ({ x: 0, y: 0, width: parent.width, height: parent.height })
+      x: hitRect.x
+      y: hitRect.y
+      width: hitRect.width
+      height: hitRect.height
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -518,6 +635,7 @@ PanelWindow {
   component AppsSlot: Slot {
     id: appsSlot
 
+    slotIndex: 0
     property real displayedShift: window.insertIndex >= 0 ? -window.slotSize / 2 : 0
     property point pressPoint
     property bool dragged: false
@@ -533,8 +651,14 @@ PanelWindow {
     // Where the pointer is on the screen, which the dock's edge is chosen by.
     function screenPoint(event) {
       var at = window.origin()
-      var point = appsSlot.mapToItem(window.contentItem, event.x, event.y)
+      var point = appsSlot.mouse.mapToItem(window.contentItem, event.x, event.y)
       return Qt.point(at.x + point.x, at.y + point.y)
+    }
+
+    // Measure pointer travel in body coordinates rather than the moving
+    // MouseArea, so magnification shifts never trip the dock-move threshold.
+    function bodyPoint(event) {
+      return appsSlot.mouse.mapToItem(body, event.x, event.y)
     }
 
     // Only the left button drags; another pressed meanwhile is no part of it.
@@ -542,7 +666,7 @@ PanelWindow {
     // its mark, so any press outside a drag starts clean.
     mouse.onPressed: function(event) {
       if (!window.movingDock) appsSlot.dragged = false
-      if (event.button === Qt.LeftButton) appsSlot.pressPoint = Qt.point(event.x, event.y)
+      if (event.button === Qt.LeftButton) appsSlot.pressPoint = appsSlot.bodyPoint(event)
     }
 
     // Past a short way from where it was pressed, the press is a move of the
@@ -550,8 +674,9 @@ PanelWindow {
     // outline shows the edge it would land on.
     mouse.onPositionChanged: function(event) {
       if (!(appsSlot.mouse.pressedButtons & Qt.LeftButton)) return
+      var point = appsSlot.bodyPoint(event)
       if (!window.movingDock) {
-        if (Math.hypot(event.x - appsSlot.pressPoint.x, event.y - appsSlot.pressPoint.y) < Style.space(6)) return
+        if (Math.hypot(point.x - appsSlot.pressPoint.x, point.y - appsSlot.pressPoint.y) < Style.space(6)) return
         window.closeMenu()
         appsSlot.dragged = true
         window.movingDock = true
@@ -605,10 +730,17 @@ PanelWindow {
       y: window.iconInset
       width: window.iconSize
       height: window.iconSize
-      scale: appsSlot.hovered ? 1.15 : 1
+      transform: Translate {
+        x: window.vertical ? 0 : appsSlot.magShift
+        y: window.vertical ? appsSlot.magShift : 0
+      }
+      scale: window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? 1.15 : 1)
       transformOrigin: window.popOrigin
 
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      Behavior on scale {
+        enabled: !window.magnificationActive
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+      }
 
       Grid {
         // Snapped to device pixels, so a scaled display can use its half steps.
@@ -641,6 +773,7 @@ PanelWindow {
 
     required property int index
     required property string key
+    slotIndex: index + 1
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
     readonly property string label: window.dock && window.dock.labels && modelData ? window.dock.nameFor(modelData) : ""
     readonly property bool launching: !!window.dock && window.dock.isLaunching(key)
@@ -683,7 +816,7 @@ PanelWindow {
     // icon moves. Reading the pointer through a slot that moves with it would
     // feed each move back into the next.
     function bodyPoint(event) {
-      return appSlot.mapToItem(body, event.x, event.y)
+      return appSlot.mouse.mapToItem(body, event.x, event.y)
     }
 
     mouse.onPressed: function(event) {
@@ -717,7 +850,7 @@ PanelWindow {
 
     mouse.onReleased: function(event) {
       if (!appSlot.lifted) return
-      window.dropPoint = appSlot.mapToItem(body, event.x, event.y)
+      window.dropPoint = appSlot.mouse.mapToItem(body, event.x, event.y)
       var from = window.dragIndex
       var to = window.dropIndex
       appSlot.dragged = true
@@ -751,6 +884,11 @@ PanelWindow {
       else window.dock.activate(appSlot.modelData)
     }
 
+    property real liftScale: appSlot.lifted ? 1.15 : 1
+    Behavior on liftScale {
+      NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+    }
+
     // Apps are drawn in full, running or not, and one that is starting pulses.
     AppIcon {
       x: window.iconInset
@@ -760,13 +898,16 @@ PanelWindow {
       source: window.dock && appSlot.modelData ? window.dock.iconFor(appSlot.modelData) : ""
       opacity: appSlot.launching ? appSlot.pulse : 1
       transform: Translate {
-        x: window.vertical ? 0 : appSlot.displayedShift
-        y: window.vertical ? appSlot.displayedShift : 0
+        x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
+        y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
       }
-      scale: appSlot.lifted || appSlot.hovered ? 1.15 : 1
+      scale: window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? 1.15 : 1)
       transformOrigin: window.popOrigin
 
-      Behavior on scale { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+      Behavior on scale {
+        enabled: !window.magnificationActive
+        NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+      }
     }
 
     // With animations off it holds still rather than spinning through

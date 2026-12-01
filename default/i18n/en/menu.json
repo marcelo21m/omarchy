@@ -270,6 +270,15 @@
   "appearance.dock.labels.on": {
     "label": "Labels On"
   },
+  "appearance.dock.magnification": {
+    "label": "Dock Magnification"
+  },
+  "appearance.dock.magnification.off": {
+    "label": "Magnification Off"
+  },
+  "appearance.dock.magnification.on": {
+    "label": "Magnification On"
+  },
   "appearance.dock.position": {
     "label": "Dock Position"
   },
