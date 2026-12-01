@@ -267,6 +267,12 @@
   "appearance.dock.magnification-off": {
     "label": "Magnify Dock Off"
   },
+  "appearance.dock.labels-on": {
+    "label": "Dock Labels On"
+  },
+  "appearance.dock.labels-off": {
+    "label": "Dock Labels Off"
+  },
   "appearance.dock.position": {
     "label": "Dock Position"
   },

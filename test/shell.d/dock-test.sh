@@ -430,6 +430,24 @@ omarchy_dock magnification toggle >/dev/null
 jq -e '.dock.magnification == false' "$home/.config/omarchy/shell.json" >/dev/null || fail "dock magnification toggle writes boolean false"
 pass "dock magnification is set, toggled, and read through omarchy-dock"
 
+[[ $(omarchy_dock labels) == "on" ]] || fail "dock labels default to on"
+omarchy_dock labels off >/dev/null
+jq -e '.dock.labels == false' "$home/.config/omarchy/shell.json" >/dev/null ||
+  fail "dock labels off is saved" "$(cat "$home/.config/omarchy/shell.json")"
+[[ $(omarchy_dock labels) == "off" ]] || fail "dock labels reads back off"
+omarchy_dock labels toggle >/dev/null
+[[ $(omarchy_dock labels) == "on" ]] || fail "dock labels toggle enables when off"
+if omarchy_dock labels always 2>/dev/null; then
+  fail "dock labels rejects unknown values"
+fi
+jq '.dock.labels = "off"' "$home/.config/omarchy/shell.json" >"$home/.config/omarchy/shell.json.tmp" &&
+  mv "$home/.config/omarchy/shell.json.tmp" "$home/.config/omarchy/shell.json"
+[[ $(omarchy_dock labels) == "off" ]] || fail "dock labels normalizes string 'off' consistently with QML"
+omarchy_dock labels toggle >/dev/null
+[[ $(omarchy_dock labels) == "on" ]] || fail "dock labels toggle enables string 'off'"
+jq -e '.dock.labels == true' "$home/.config/omarchy/shell.json" >/dev/null || fail "dock labels toggle writes boolean true"
+pass "dock labels is set, toggled, and read through omarchy-dock"
+
 default_pins=$(jq -r '.dock.pinned[]' "$ROOT/config/omarchy/shell.json" | paste -sd " ")
 [[ -n $default_pins && $(omarchy_dock pinned | paste -sd " ") == "$default_pins" ]] || fail "dock pins start from the defaults"
 omarchy_dock unpin spotify >/dev/null

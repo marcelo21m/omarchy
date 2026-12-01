@@ -175,11 +175,14 @@ PopupWindow {
     id: submenuTimer
     interval: 200
     onTriggered: {
+      if (popup.pendingSubmenu === "") {
+        if (magnificationRow.hovered || labelsRow.hovered) popup.openSubmenu = ""
+        return
+      }
       var row = popup.pendingSubmenu === "position" ? positionRow
         : popup.pendingSubmenu === "background" ? backgroundRow
         : popup.pendingSubmenu === "layout" ? layoutRow
-        : popup.pendingSubmenu === "visibility" ? visibilityRow
-        : magnificationRow
+        : visibilityRow
       if (row.hovered) popup.openSubmenu = popup.pendingSubmenu
     }
   }
@@ -261,6 +264,18 @@ PopupWindow {
         onHoveredChanged: if (hovered) popup.hoverSubmenu("")
         onTriggered: {
           Util.execDetached("omarchy-dock magnification toggle")
+          popup.dockWindow.closeMenu()
+        }
+      }
+
+      PopupMenuRow {
+        id: labelsRow
+        visible: popup.settingsMenu
+        text: Commons.I18n.t("dock.labels")
+        checked: !!popup.dock && popup.dock.labels
+        onHoveredChanged: if (hovered) popup.hoverSubmenu("")
+        onTriggered: {
+          Util.execDetached("omarchy-dock labels toggle")
           popup.dockWindow.closeMenu()
         }
       }

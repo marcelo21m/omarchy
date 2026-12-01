@@ -24,6 +24,7 @@ Item {
   readonly property string visibility: DockModel.normalizeVisibility(dockConfig.visibility, dockConfig.autohide)
   readonly property string background: DockModel.normalizeBackground(dockConfig.background, defaultDockConfig.background)
   readonly property bool magnification: DockModel.normalizeMagnification(dockConfig.magnification, defaultDockConfig.magnification)
+  readonly property bool labels: DockModel.normalizeLabels(dockConfig.labels, defaultDockConfig.labels)
   // The background Hyprland's dock-glassy blur toggle was last synced for. A
   // background edited directly into shell.json skips the CLI, so the dock
   // syncs Hyprland's blur itself, matching Bar.qml.
@@ -218,6 +219,14 @@ Item {
 
   function entryFor(item) {
     return item ? DesktopEntries.byId(item.key) : null
+  }
+
+  function nameFor(item) {
+    if (!item) return ""
+    var entry = entryFor(item)
+    if (entry && root.appLibrary) return root.appLibrary.entryName(entry)
+    if (entry && entry.name) return String(entry.name)
+    return String(item.key || "")
   }
 
   function iconFor(item) {

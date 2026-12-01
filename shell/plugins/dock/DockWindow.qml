@@ -280,6 +280,26 @@ PanelWindow {
   }
   property var menuItem: null
   property Item menuSlot: null
+  // The hovered slot and its display name, shown in DockTooltip when labels are enabled.
+  property Item hoveredSlot: null
+  property string hoveredLabel: ""
+
+  function setHoverSlot(slot, label) {
+    window.hoveredSlot = slot
+    window.hoveredLabel = label
+  }
+
+  function clearHoverSlot(slot) {
+    if (window.hoveredSlot !== slot) return
+    window.hoveredSlot = null
+    window.hoveredLabel = ""
+  }
+
+  onContentShownChanged: {
+    if (contentShown) return
+    window.hoveredSlot = null
+    window.hoveredLabel = ""
+  }
   // The apps button's menu: where the dock sits, the layout, and when the dock
   // is out. Hosted in DockMenu as an on-demand PopupWindow.
   property bool settingsMenu: false
@@ -706,6 +726,12 @@ PanelWindow {
     property point pressPoint
     property bool dragged: false
 
+    onHoveredChanged: {
+      if (hovered) window.setHoverSlot(appsSlot, Commons.I18n.t("dock.apps"))
+      else window.clearHoverSlot(appsSlot)
+    }
+    Component.onDestruction: window.clearHoverSlot(appsSlot)
+
     mouse.cursorShape: window.movingDock ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
     // Where the pointer is on the screen, which the dock's edge is chosen by.
@@ -831,6 +857,13 @@ PanelWindow {
     required property string key
     slotIndex: index + 1
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
+    readonly property string displayName: window.dock && modelData ? window.dock.nameFor(modelData) : ""
+    onHoveredChanged: {
+      if (hovered) window.setHoverSlot(appSlot, appSlot.displayName)
+      else window.clearHoverSlot(appSlot)
+    }
+    onDisplayNameChanged: if (appSlot.hovered) window.setHoverSlot(appSlot, appSlot.displayName)
+    Component.onDestruction: window.clearHoverSlot(appSlot)
     readonly property bool launching: !!window.dock && window.dock.isLaunching(key)
     readonly property bool lifted: window.dragIndex === index
     property real liftScale: appSlot.lifted ? window.hoverScale : 1
@@ -1009,6 +1042,11 @@ PanelWindow {
       easing.type: Easing.OutCubic
       onFinished: previous.source = ""
     }
+  }
+
+  DockTooltip {
+    id: dockTooltip
+    dockWindow: window
   }
 
   DockMenu {

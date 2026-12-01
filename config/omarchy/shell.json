@@ -78,6 +78,7 @@
     "position": "bottom",
     "background": "none",
     "magnification": false,
+    "labels": true,
     "pinned": [
       "folio",
       "omarchy-browser",

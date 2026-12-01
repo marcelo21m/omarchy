@@ -5,6 +5,7 @@
 # omarchy:subcommand=position [top|bottom|left|right] — Set the dock position, or print it when given none
 # omarchy:subcommand=background [opaque|glassy|none|cycle] — Set the dock background, or print it when given none
 # omarchy:subcommand=magnification [on|off|toggle] — Magnify dock icons under the pointer, or print the setting when given none
+# omarchy:subcommand=labels [on|off|toggle] — Show app name labels on dock hover, or print the setting when given none
 # omarchy:subcommand=visibility [always|first-app|hidden|off] — Keep the dock out always, until the workspace has a window, or only while the pointer is at its edge, or turn it off; prints the setting when given none
 # omarchy:subcommand=pinned [<desktop-id>...] — Set the pinned apps in dock order, or print them
 # omarchy:subcommand=pin <desktop-id> — Keep an app in the dock
@@ -29,6 +30,8 @@ Usage: omarchy dock <command> [args...]
                                        current one when given none
   magnification [on|off|toggle]        Magnify dock icons under the pointer;
                                        prints on or off when given none
+  labels [on|off|toggle]               Show app name labels when hovering dock
+                                       icons; prints on or off when given none
   visibility [always|first-app|hidden|off]
                                        When the dock is out: always, until the
                                        workspace has a window, only while the
@@ -155,6 +158,44 @@ cmd_magnification() {
   fi
 }
 
+current_labels() {
+  jq -r '
+    .dock.labels as $v
+    | if $v == null or $v == true then "on"
+      elif $v == false then "off"
+      elif ($v | type) == "string" and (($v | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $s | $s == "off" or $s == "false" or $s == "0") then "off"
+      else "on"
+      end
+  ' "$(source_file)"
+}
+
+cmd_labels() {
+  if (( $# == 0 )); then
+    current_labels
+    return
+  fi
+
+  local state="$1"
+  (( $# == 1 )) || fail "labels takes a single value"
+  [[ $state =~ ^(on|off|toggle)$ ]] || fail "labels must be on, off, or toggle"
+
+  if [[ $state == "toggle" ]]; then
+    if [[ $(current_labels) == "on" ]]; then
+      state="off"
+    else
+      state="on"
+    fi
+  fi
+
+  if [[ $state == "on" ]]; then
+    commit "$NORMALIZE | .dock.labels = true"
+    echo "Dock labels enabled"
+  else
+    commit "$NORMALIZE | .dock.labels = false"
+    echo "Dock labels disabled"
+  fi
+}
+
 # Minimized windows wait for the dock to bring them back, so with it turned off
 # they return to the workspaces they left.
 restore_minimized() {
@@ -246,6 +287,7 @@ case "$command" in
   # by editing shell.json gets its blur too.
   sync-glass) sync_glass || fail "could not change the blur behind the dock" ;;
   magnification) cmd_magnification "$@" ;;
+  labels) cmd_labels "$@" ;;
   visibility) cmd_visibility "$@" ;;
   pinned) cmd_pinned "$@" ;;
   pin) cmd_pin "$@" ;;

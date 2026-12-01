@@ -43,6 +43,11 @@ function normalizeMagnification(value, fallback) {
   return fallback === true
 }
 
+// App-name hover labels over dock icons. Default is on.
+function normalizeLabels(value, fallback) {
+  return normalizeMagnification(value, fallback !== false)
+}
+
 // Maximum single-side expansion along the dock axis and outward across it,
 // so DockWindow can size its layer surface once without resizing during hover.
 function magnificationExpansion(iconSize, maxScale, radiusSlots) {

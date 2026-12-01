@@ -96,6 +96,8 @@
   "appearance.dock.background.clear": {"icon":"󰝣","label":"Clear Dock","checked":"[[ $(omarchy-dock background) == \"none\" ]]","action":"omarchy-dock background none"},
   "appearance.dock.magnification-on": {"icon":"󰍉","label":"Magnify Dock On","when":"[[ $(omarchy-dock magnification) != \"on\" ]]","action":"omarchy-dock magnification toggle"},
   "appearance.dock.magnification-off": {"icon":"󰍉","label":"Magnify Dock Off","when":"[[ $(omarchy-dock magnification) == \"on\" ]]","action":"omarchy-dock magnification toggle"},
+  "appearance.dock.labels-on": {"icon":"󰌕","label":"Dock Labels On","when":"[[ $(omarchy-dock labels) != \"on\" ]]","action":"omarchy-dock labels toggle"},
+  "appearance.dock.labels-off": {"icon":"󰌕","label":"Dock Labels Off","when":"[[ $(omarchy-dock labels) == \"on\" ]]","action":"omarchy-dock labels toggle"},
   "appearance.dock.visibility": {"icon":"󰈈","label":"Dock Visibility"},
   "appearance.dock.visibility.always": {"icon":"󰈈","label":"Show Dock","checked":"[[ $(omarchy-dock visibility) == \"always\" ]]","action":"omarchy-dock visibility always"},
   "appearance.dock.visibility.first-app": {"icon":"󰖯","label":"Hide Dock on App","checked":"[[ $(omarchy-dock visibility) == \"first-app\" ]]","action":"omarchy-dock visibility first-app"},
