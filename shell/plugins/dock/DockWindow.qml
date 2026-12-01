@@ -156,11 +156,17 @@ PanelWindow {
   readonly property var magLayout: window.magnificationActive && window.magBlend > 0
     ? DockModel.magnificationLayout(appRepeater.count + 1, window.magPointer, window.slotSize, window.iconSize, window.maxIconScale, DockModel.MAGNIFICATION_RADIUS_SLOTS, window.magBlend, window.dividerIndex)
     : ({ scales: [], extras: [], shifts: [], totalExtra: 0, dividerShift: 0 })
-  // Icons pop away from the screen edge.
+  // Icons pop away from the screen edge and depress back toward it on press.
   readonly property int popOrigin: position === "top" ? Item.Top
     : position === "left" ? Item.Left
     : position === "right" ? Item.Right
     : Item.Bottom
+  readonly property real pressOriginX: position === "left" ? 0
+    : position === "right" ? iconSize
+    : iconSize / 2
+  readonly property real pressOriginY: position === "top" ? 0
+    : position === "bottom" ? iconSize
+    : iconSize / 2
 
   // The app being dragged along the dock, how far the pointer has taken it,
   // and the slot it would land in.
@@ -701,9 +707,13 @@ PanelWindow {
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
     property bool pressed: mouse.pressed
-    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.86 : 1
+    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.82 : 1
     Behavior on pressFactor {
-      NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
+      NumberAnimation {
+        duration: Style.duration(slot.pressed ? 70 : 160)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Style.easeOut
+      }
     }
     property alias mouse: mouse
 
@@ -820,8 +830,8 @@ PanelWindow {
       height: window.iconSize
       transform: [
         Scale {
-          origin.x: window.iconSize / 2
-          origin.y: window.iconSize / 2
+          origin.x: window.pressOriginX
+          origin.y: window.pressOriginY
           xScale: appsSlot.pressFactor
           yScale: appsSlot.pressFactor
         },
@@ -1012,8 +1022,8 @@ PanelWindow {
       opacity: appSlot.launching ? appSlot.pulse : 1
       transform: [
         Scale {
-          origin.x: window.iconSize / 2
-          origin.y: window.iconSize / 2
+          origin.x: window.pressOriginX
+          origin.y: window.pressOriginY
           xScale: appSlot.pressFactor
           yScale: appSlot.pressFactor
         },
