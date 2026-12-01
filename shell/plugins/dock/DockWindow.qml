@@ -68,6 +68,7 @@ PanelWindow {
   readonly property bool menuOpen: menuItem !== null || settingsMenu
   readonly property bool tucked: autohide && !(revealed || menuOpen || dragging || movingDock || holdOpen || insertIndex >= 0)
   readonly property bool contentShown: shown && !tucked
+  readonly property bool settled: body.tuck === 0
 
   readonly property int gap: Style.spacing.xs
   readonly property int edgeGap: hasBackground ? Style.spacing.sm : gap
@@ -700,9 +701,9 @@ PanelWindow {
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
     property bool pressed: mouse.pressed
-    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.92 : 1
+    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.97 : 1
     Behavior on pressFactor {
-      NumberAnimation { duration: Style.duration(80); easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic }
     }
     property alias mouse: mouse
 
@@ -817,11 +818,19 @@ PanelWindow {
       y: window.iconInset
       width: window.iconSize
       height: window.iconSize
-      transform: Translate {
-        x: window.vertical ? 0 : appsSlot.displayedShift + appsSlot.magShift
-        y: window.vertical ? appsSlot.displayedShift + appsSlot.magShift : 0
-      }
-      scale: (window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? window.hoverScale : 1)) * appsSlot.pressFactor
+      transform: [
+        Scale {
+          origin.x: window.iconSize / 2
+          origin.y: window.iconSize / 2
+          xScale: appsSlot.pressFactor
+          yScale: appsSlot.pressFactor
+        },
+        Translate {
+          x: window.vertical ? 0 : appsSlot.displayedShift + appsSlot.magShift
+          y: window.vertical ? appsSlot.displayedShift + appsSlot.magShift : 0
+        }
+      ]
+      scale: window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? window.hoverScale : 1)
       transformOrigin: window.popOrigin
 
       Behavior on scale {
@@ -874,9 +883,14 @@ PanelWindow {
     }
     readonly property string displayName: window.dock && modelData ? window.dock.nameFor(modelData) : ""
     property real wheelAccum: 0
+    property double lastWheelAt: 0
     onHoveredChanged: {
-      if (hovered) window.setHoverSlot(appSlot, appSlot.displayName)
-      else window.clearHoverSlot(appSlot)
+      if (hovered) {
+        window.setHoverSlot(appSlot, appSlot.displayName)
+      } else {
+        appSlot.wheelAccum = 0
+        window.clearHoverSlot(appSlot)
+      }
     }
     onDisplayNameChanged: if (appSlot.hovered) window.setHoverSlot(appSlot, appSlot.displayName)
     Component.onDestruction: window.clearHoverSlot(appSlot)
@@ -976,10 +990,14 @@ PanelWindow {
       if (!appSlot.running || window.dragging || window.menuOpen || !window.dock) return
       var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x
       if (delta === 0) return
+      if ((delta > 0 && appSlot.wheelAccum < 0) || (delta < 0 && appSlot.wheelAccum > 0)) appSlot.wheelAccum = 0
       appSlot.wheelAccum += delta
       if (Math.abs(appSlot.wheelAccum) < 120) return
+      var now = Date.now()
       var step = appSlot.wheelAccum < 0 ? 1 : -1
       appSlot.wheelAccum = 0
+      if (now - appSlot.lastWheelAt < 200) return
+      appSlot.lastWheelAt = now
       window.dock.cycleWindow(appSlot.modelData, step)
       wheel.accepted = true
     }
@@ -992,11 +1010,19 @@ PanelWindow {
       height: window.iconSize
       source: window.dock && appSlot.modelData ? window.dock.iconFor(appSlot.modelData) : ""
       opacity: appSlot.launching ? appSlot.pulse : 1
-      transform: Translate {
-        x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
-        y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
-      }
-      scale: (window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? window.hoverScale : 1)) * appSlot.pressFactor
+      transform: [
+        Scale {
+          origin.x: window.iconSize / 2
+          origin.y: window.iconSize / 2
+          xScale: appSlot.pressFactor
+          yScale: appSlot.pressFactor
+        },
+        Translate {
+          x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
+          y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
+        }
+      ]
+      scale: window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? window.hoverScale : 1)
       transformOrigin: window.popOrigin
 
       Behavior on scale {

@@ -268,13 +268,25 @@ assertEqual(dock.normalizeLabels(false), false, 'normalizeLabels honors boolean 
 assertEqual(dock.normalizeLabels('off'), false, 'normalizeLabels normalizes string off')
 assertEqual(dock.normalizeLabels('on'), true, 'normalizeLabels normalizes string on')
 
-const cycleList = [
-  { workspaceId: 2, minimized: false, activated: false },
+// Multi-step 3-workspace cycle must visit every non-minimized window without ping-ponging
+const multiWs = [
   { workspaceId: 1, minimized: false, activated: true },
-  { workspaceId: 1, minimized: false, activated: false }
+  { workspaceId: 2, minimized: false, activated: false },
+  { workspaceId: 3, minimized: false, activated: false },
+  { workspaceId: 4, minimized: true, activated: false }
 ]
-assertEqual(dock.cycleWindow(cycleList, 1, 1), 2, 'cycleWindow steps forward through prioritized windows')
-assertEqual(dock.cycleWindow(cycleList, 1, -1), 0, 'cycleWindow wraps backward to the last prioritized window')
+const visited = []
+let activeIdx = 0
+for (let step = 0; step < 3; step++) {
+  const next = dock.cycleWindow(multiWs, multiWs[activeIdx].workspaceId, 1)
+  visited.push(next)
+  multiWs[activeIdx].activated = false
+  multiWs[next].activated = true
+  activeIdx = next
+}
+assertDeepEqual(visited, [1, 2, 0], 'cycleWindow visits all 3 workspaces in stable ring order without skipping or un-minimizing')
+assertEqual(dock.cycleWindow(multiWs, 1, -1), 2, 'cycleWindow wraps backward symmetrically')
+assertEqual(dock.cycleWindow([{ workspaceId: 1, minimized: true, activated: false }], 1, 1), -1, 'cycleWindow skips minimized-only windows')
 assertEqual(dock.cycleWindow([], 1, 1), -1, 'cycleWindow returns -1 when no windows exist')
 
 const fs = require('fs')

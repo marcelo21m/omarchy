@@ -17,18 +17,23 @@ PopupWindow {
   readonly property string label: dockWindow ? dockWindow.hoveredLabel : ""
   readonly property bool active: !!dockWindow && !!dock && dock.labels
     && !!hoveredSlot && label.length > 0
-    && dockWindow.contentShown && !dockWindow.menuOpen && !dockWindow.dragging
+    && dockWindow.contentShown && dockWindow.settled
+    && !dockWindow.menuOpen && !dockWindow.dragging
     && !dockWindow.movingDock && !dockWindow.hoverStale && dockWindow.insertIndex < 0
 
   readonly property int gap: Style.spacing.xs
   readonly property real slotMagShift: hoveredSlot ? Number(hoveredSlot.magShift || 0) : 0
   readonly property real slotMagExtra: hoveredSlot ? Number(hoveredSlot.magExtra || 0) : 0
 
-  // Fractional-scale guard (matching Bar.qml / DockMenu.qml) so a newly mapped
-  // popup stays transparent until its Wayland surface receives the monitor scale.
-  readonly property real targetScale: dockWindow && dockWindow.screen ? dockWindow.screen.devicePixelRatio : 1
-  property bool scaleReady: false
+  // Each show maps a fresh surface at a whole-number scale before Qt receives
+  // the output's fractional one. Keep the label transparent until it matches
+  // the dock window (matching Bar.qml and DockMenu.qml).
+  readonly property bool scaleReady: visible && !!dockWindow
+    && Math.round(devicePixelRatio * 120) === Math.round(dockWindow.devicePixelRatio * 120)
   property bool revealed: false
+  property int lastAnchorX: -1
+  property int lastAnchorY: -1
+  property bool repositionQueued: false
 
   visible: active
   color: "transparent"
@@ -39,10 +44,10 @@ PopupWindow {
   // pointer input from dock icons or windows beneath it.
   mask: Region {}
 
-  function updateAnchorRect() {
+  function computeAnchor() {
     var win = tooltip.dockWindow
     var slot = tooltip.hoveredSlot
-    if (!win || !slot) return
+    if (!win || !slot) return null
 
     var maxX = Math.max(0, win.width - 1)
     var maxY = Math.max(0, win.height - 1)
@@ -71,64 +76,60 @@ PopupWindow {
       anchorY = Math.max(0, Math.round(win.bodyY - extra - tooltip.gap))
     }
 
+    return { x: anchorX, y: anchorY }
+  }
+
+  function updateAnchorRect() {
+    var pos = computeAnchor()
+    if (!pos) return
+    tooltip.lastAnchorX = pos.x
+    tooltip.lastAnchorY = pos.y
     // qmllint disable unresolved-type
-    tooltip.anchor.rect.x = anchorX
-    tooltip.anchor.rect.y = anchorY
+    tooltip.anchor.rect.x = pos.x
+    tooltip.anchor.rect.y = pos.y
     // qmllint enable unresolved-type
   }
 
-  function reposition() {
-    if (!tooltip.visible || !tooltip.dockWindow || !tooltip.hoveredSlot) return
-    tooltip.updateAnchorRect()
-    // qmllint disable unresolved-type
-    tooltip.anchor.updateAnchor()
-    // qmllint enable unresolved-type
+  function queueReposition() {
+    if (!tooltip.visible || tooltip.repositionQueued) return
+    tooltip.repositionQueued = true
+    Qt.callLater(function() {
+      tooltip.repositionQueued = false
+      if (!tooltip.visible || !tooltip.dockWindow || !tooltip.hoveredSlot) return
+      var pos = tooltip.computeAnchor()
+      if (!pos) return
+      if (pos.x === tooltip.lastAnchorX && pos.y === tooltip.lastAnchorY) return
+      tooltip.lastAnchorX = pos.x
+      tooltip.lastAnchorY = pos.y
+      // qmllint disable unresolved-type
+      tooltip.anchor.rect.x = pos.x
+      tooltip.anchor.rect.y = pos.y
+      tooltip.anchor.updateAnchor()
+      // qmllint enable unresolved-type
+    })
   }
 
-  function revealIfReady() {
-    if (!visible || !scaleReady) return
-    Qt.callLater(function() { if (tooltip.visible && tooltip.scaleReady) tooltip.revealed = true })
-  }
-
-  Timer {
-    id: scaleFallback
-    interval: 34
-    onTriggered: {
-      tooltip.scaleReady = true
-      tooltip.revealIfReady()
-    }
+  onScaleReadyChanged: {
+    if (scaleReady) Qt.callLater(function() { if (tooltip.scaleReady) tooltip.revealed = true })
+    else revealed = false
   }
 
   onVisibleChanged: {
     if (visible) {
-      revealed = false
-      scaleReady = Math.abs(Screen.devicePixelRatio - targetScale) < 0.01
-      if (scaleReady) revealIfReady()
-      else scaleFallback.restart()
-      Qt.callLater(tooltip.reposition)
+      lastAnchorX = -1
+      lastAnchorY = -1
+      queueReposition()
     } else {
-      scaleFallback.stop()
-      scaleReady = false
       revealed = false
+      repositionQueued = false
     }
   }
 
-  Connections {
-    target: tooltip.Screen
-    function onDevicePixelRatioChanged() {
-      if (tooltip.visible && !tooltip.scaleReady && Math.abs(tooltip.Screen.devicePixelRatio - tooltip.targetScale) < 0.01) {
-        scaleFallback.stop()
-        tooltip.scaleReady = true
-        tooltip.revealIfReady()
-      }
-    }
-  }
-
-  onHoveredSlotChanged: Qt.callLater(tooltip.reposition)
-  onLabelChanged: Qt.callLater(tooltip.reposition)
-  onPositionChanged: Qt.callLater(tooltip.reposition)
-  onSlotMagShiftChanged: if (tooltip.visible) tooltip.reposition()
-  onSlotMagExtraChanged: if (tooltip.visible) tooltip.reposition()
+  onHoveredSlotChanged: queueReposition()
+  onLabelChanged: queueReposition()
+  onPositionChanged: queueReposition()
+  onSlotMagShiftChanged: queueReposition()
+  onSlotMagExtraChanged: queueReposition()
 
   anchor {
     window: tooltip.dockWindow
@@ -161,8 +162,8 @@ PopupWindow {
     opacity: tooltip.revealed ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
 
-    onWidthChanged: Qt.callLater(tooltip.reposition)
-    onHeightChanged: Qt.callLater(tooltip.reposition)
+    onWidthChanged: tooltip.queueReposition()
+    onHeightChanged: tooltip.queueReposition()
 
     Text {
       id: labelText
@@ -172,7 +173,7 @@ PopupWindow {
       textFormat: Text.PlainText
       color: Commons.Color.tooltip.text
       font.family: Style.fontFamily
-      font.pixelSize: Style.font.sm
+      font.pixelSize: Style.font.bodySmall
       font.weight: Font.Medium
       elide: Text.ElideRight
       maximumLineCount: 1

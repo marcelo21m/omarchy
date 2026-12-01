@@ -398,25 +398,26 @@ function pickWindow(windows, workspaceId) {
   return order[0]
 }
 
-// Cycle through an app's open windows in the same priority order as pickWindow
-// (direction >= 0 moves forward, < 0 moves backward). Returns -1 when empty.
+// Cycle through an app's non-minimized open windows in stable index order so
+// stepping across workspaces never ping-pongs when the focused workspace moves.
+// When no window of the app is currently focused, prefers a window on the
+// active workspace first. Returns -1 when there are no non-minimized windows.
 function cycleWindow(windows, workspaceId, direction) {
   var list = windows || []
-  if (list.length === 0) return -1
-
-  function rank(window) {
-    if (window.minimized) return 1
-    return window.workspaceId === workspaceId ? 0 : 2
+  var eligible = []
+  for (var i = 0; i < list.length; i++) {
+    if (!list[i].minimized) eligible.push(i)
   }
-
-  var order = list.map(function(window, index) { return index })
-  order.sort(function(a, b) { return rank(list[a]) - rank(list[b]) || a - b })
+  if (eligible.length === 0) return -1
 
   var step = direction < 0 ? -1 : 1
-  for (var i = 0; i < order.length; i++) {
-    if (list[order[i]].activated) return order[(i + step + order.length) % order.length]
+  for (var j = 0; j < eligible.length; j++) {
+    if (list[eligible[j]].activated) return eligible[(j + step + eligible.length) % eligible.length]
   }
-  return order[0]
+  for (var k = 0; k < eligible.length; k++) {
+    if (list[eligible[k]].workspaceId === workspaceId) return eligible[k]
+  }
+  return eligible[0]
 }
 
 
