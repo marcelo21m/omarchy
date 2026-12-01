@@ -69,7 +69,34 @@ run_batched() {
 # once, so the user's drawing replaces the built-in template of that name and
 # the other way around. A set cloned from a git repo holds whatever its author
 # pushed, so its symlinks, which point wherever they chose, are left out.
+# A set may declare `# base=<set>` in its palette.tsv to inherit a built-in set
+# and remap icon_main / icon_main_end / icon_mark per icon without duplicating
+# SVG geometry. Any explicit file in the set or user set overrides the base.
+palette_files=()
+base_set=""
+for dir in "$BUILT_IN_SET" "$USER_SET"; do
+  pal="$dir/palette.tsv"
+  [[ -f $pal ]] || continue
+  [[ -L $pal && -e $dir/.git ]] && continue
+  palette_files+=("$pal")
+  declared=$(awk 'NR <= 5 && /^#[[:space:]]*base=/ { sub(/^#[[:space:]]*base=/, ""); gsub(/[[:space:]]+/, ""); print; exit }' "$pal")
+  if [[ -n $declared ]] && (LC_ALL=C; [[ $declared =~ ^[a-z0-9_][a-z0-9._+-]*$ ]]) && [[ $declared != "original" && $declared != "$SET" ]]; then
+    base_set="$declared"
+  fi
+done
+
 declare -A selected=()
+declare -A inherited=()
+if [[ -n $base_set && -d $OMARCHY_PATH/icons/$base_set ]]; then
+  for icon in "$OMARCHY_PATH/icons/$base_set"/*.svg "$OMARCHY_PATH/icons/$base_set"/*.svg.tpl; do
+    [[ -f $icon ]] || continue
+    name=${icon##*/}
+    name=${name%.tpl}
+    selected[$name]=$icon
+    inherited[$name]=1
+  done
+fi
+
 for dir in "$BUILT_IN_SET" "$USER_SET"; do
   for icon in "$dir"/*.svg "$dir"/*.svg.tpl; do
     [[ -f $icon ]] || continue
@@ -77,10 +104,69 @@ for dir in "$BUILT_IN_SET" "$USER_SET"; do
     name=${icon##*/}
     name=${name%.tpl}
     selected[$name]=$icon
+    unset "inherited[$name]"
   done
 done
 
 run_batched cp -t "$scratch/set" -- "${selected[@]}" || exit 1
+
+if (( ${#palette_files[@]} > 0 && ${#inherited[@]} > 0 )); then
+  remap_list="$scratch/remap.tsv"
+  awk -F '\t' '
+    /^[[:space:]]*($|#)/ { next }
+    NF >= 3 {
+      icon = $1; main = $2; mark = $3
+      if (main ~ /^(main|mark|red|orange|yellow|green|cyan|blue|magenta|ink|edge|paper)$/ &&
+          mark ~ /^(main|mark|red|orange|yellow|green|cyan|blue|magenta|ink|edge|paper)$/) {
+        m[icon] = main; k[icon] = mark
+      }
+    }
+    END { for (icon in m) printf "%s\t%s\t%s\n", icon, m[icon], k[icon] }
+  ' "${palette_files[@]}" >"$remap_list"
+
+  remap_targets=()
+  for name in "${!inherited[@]}"; do
+    [[ -f $scratch/set/$name.tpl ]] && remap_targets+=("$scratch/set/$name.tpl")
+  done
+
+  if [[ -s $remap_list ]] && (( ${#remap_targets[@]} > 0 )); then
+    mkdir -p "$scratch/remap"
+    awk -v mapfile="$remap_list" -v outdir="$scratch/remap" '
+      BEGIN {
+        while ((getline line < mapfile) > 0) {
+          split(line, f, "\t")
+          main_r[f[1]] = f[2]
+          mark_r[f[1]] = f[3]
+        }
+        close(mapfile)
+        has_end["main"] = has_end["red"] = has_end["orange"] = has_end["yellow"] = 1
+        has_end["green"] = has_end["cyan"] = has_end["blue"] = has_end["magenta"] = has_end["ink"] = 1
+      }
+      FNR == 1 {
+        if (out != "") close(out)
+        base = FILENAME; sub(/^.*\//, "", base)
+        stem = base; sub(/\.svg\.tpl$/, "", stem)
+        if (stem in main_r) {
+          m = main_r[stem]
+          mend = (m in has_end) ? (m "_end") : m
+          k = mark_r[stem]
+          out = outdir "/" base
+        } else {
+          out = ""
+        }
+      }
+      out != "" {
+        gsub(/\{\{ icon_main_end \}\}/, "{{ icon_" mend " }}")
+        gsub(/\{\{ icon_main \}\}/, "{{ icon_" m " }}")
+        gsub(/\{\{ icon_mark \}\}/, "{{ icon_" k " }}")
+        print > out
+      }
+      END { if (out != "") close(out) }
+    ' "${remap_targets[@]}"
+    remapped=("$scratch/remap"/*.svg.tpl)
+    run_batched mv -f -t "$scratch/set" -- "${remapped[@]}" || exit 1
+  fi
+fi
 
 static_svgs=("$scratch/set"/*.svg)
 run_batched mv -t "$scratch/out" -- "${static_svgs[@]}" || exit 1

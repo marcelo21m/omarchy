@@ -40,7 +40,8 @@ drawn_stamp() {
 
   {
     cat "$CURRENT/theme/colors.toml" 2>/dev/null
-    for icon in "$set_path"/*.svg "$set_path"/*.svg.tpl; do
+    for icon in "$set_path"/*.svg "$set_path"/*.svg.tpl "$set_path/palette.tsv"; do
+      [[ -e $icon ]] || continue
       stat -Lc '%n %s %Y' "$icon" 2>/dev/null
     done
     [[ -e $set_path/.git ]] && echo cloned

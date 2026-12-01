@@ -17,7 +17,7 @@ WIDTH=2560
 HEIGHT=1440
 CONTENT_WIDTH=1960
 CONTENT_HEIGHT=1220
-COLUMNS=9
+GRID_COLUMNS=9
 ICON=176
 
 if [[ ! -d $SET_DIR || -z $PREVIEW ]]; then
@@ -33,14 +33,88 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/set" "$work/svg" "$work/png"
 
-# As omarchy-theme-set-icons reads a set: its drawings as they are and its
-# templates in the theme's colors, with the symlinks of a set cloned from a git
-# repo left out and those of a set the user wrote kept.
+# As omarchy-theme-set-icons reads a set: optional `# base=<set>` + palette.tsv
+# overlay, its own drawings as they are, and its templates in the theme's
+# colors, with the symlinks of a set cloned from a git repo left out.
+palette_file=""
+base_set=""
+if [[ -f $SET_DIR/palette.tsv ]] && ! [[ -L $SET_DIR/palette.tsv && -e $SET_DIR/.git ]]; then
+  palette_file="$SET_DIR/palette.tsv"
+  declared=$(awk 'NR <= 5 && /^#[[:space:]]*base=/ { sub(/^#[[:space:]]*base=/, ""); gsub(/[[:space:]]+/, ""); print; exit }' "$palette_file")
+  if [[ -n $declared ]] && (LC_ALL=C; [[ $declared =~ ^[a-z0-9_][a-z0-9._+-]*$ ]]) && [[ $declared != "original" ]]; then
+    base_set="$declared"
+  fi
+fi
+
+declare -A inherited=()
+if [[ -n $base_set && -d $OMARCHY_PATH/icons/$base_set ]]; then
+  for icon in "$OMARCHY_PATH/icons/$base_set"/*.svg "$OMARCHY_PATH/icons/$base_set"/*.svg.tpl; do
+    [[ -f $icon ]] || continue
+    cp "$icon" "$work/set/"
+    name=${icon##*/}
+    inherited[${name%.tpl}]=1
+  done
+fi
+
 for icon in "$SET_DIR"/*.svg "$SET_DIR"/*.svg.tpl; do
   [[ -f $icon ]] || continue
   [[ -L $icon && -e $SET_DIR/.git ]] && continue
+  name=${icon##*/}
+  stem=${name%.tpl}
+  rm -f "$work/set/$stem" "$work/set/$stem.tpl"
   cp "$icon" "$work/set/"
+  unset "inherited[$stem]"
 done
+
+if [[ -n $palette_file && ${#inherited[@]} -gt 0 ]]; then
+  remap_targets=()
+  for name in "${!inherited[@]}"; do
+    [[ -f $work/set/$name.tpl ]] && remap_targets+=("$work/set/$name.tpl")
+  done
+  if (( ${#remap_targets[@]} > 0 )); then
+    mkdir -p "$work/remap"
+    awk -v mapfile="$palette_file" -v outdir="$work/remap" '
+      BEGIN {
+        while ((getline line < mapfile) > 0) {
+          if (line ~ /^[[:space:]]*($|#)/) continue
+          n = split(line, f, "\t")
+          if (n >= 3 &&
+              f[2] ~ /^(main|mark|red|orange|yellow|green|cyan|blue|magenta|ink|edge|paper)$/ &&
+              f[3] ~ /^(main|mark|red|orange|yellow|green|cyan|blue|magenta|ink|edge|paper)$/) {
+            main_r[f[1]] = f[2]
+            mark_r[f[1]] = f[3]
+          }
+        }
+        close(mapfile)
+        has_end["main"] = has_end["red"] = has_end["orange"] = has_end["yellow"] = 1
+        has_end["green"] = has_end["cyan"] = has_end["blue"] = has_end["magenta"] = has_end["ink"] = 1
+      }
+      FNR == 1 {
+        if (out != "") close(out)
+        base = FILENAME; sub(/^.*\//, "", base)
+        stem = base; sub(/\.svg\.tpl$/, "", stem)
+        if (stem in main_r) {
+          m = main_r[stem]
+          mend = (m in has_end) ? (m "_end") : m
+          k = mark_r[stem]
+          out = outdir "/" base
+        } else {
+          out = ""
+        }
+      }
+      out != "" {
+        gsub(/\{\{ icon_main_end \}\}/, "{{ icon_" mend " }}")
+        gsub(/\{\{ icon_main \}\}/, "{{ icon_" m " }}")
+        gsub(/\{\{ icon_mark \}\}/, "{{ icon_" k " }}")
+        print > out
+      }
+      END { if (out != "") close(out) }
+    ' "${remap_targets[@]}"
+    for f in "$work/remap"/*.svg.tpl; do
+      mv -f "$f" "$work/set/"
+    done
+  fi
+fi
 
 for icon in "$work/set"/*.svg; do
   mv "$icon" "$work/svg/"
@@ -60,5 +134,5 @@ done
 background=$(omarchy-theme-color --file "$THEME/colors.toml" background "#1a1b26")
 
 mkdir -p "$(dirname "$PREVIEW")"
-magick montage "${icons[@]}" -background "$background" -geometry +20+12 -tile "${COLUMNS}x" miff:- |
+magick montage "${icons[@]}" -background "$background" -geometry +20+12 -tile "${GRID_COLUMNS}x" miff:- |
   magick - -background "$background" -resize "${CONTENT_WIDTH}x${CONTENT_HEIGHT}>" -gravity center -extent "${WIDTH}x${HEIGHT}" -strip -depth 8 -define png:compression-level=9 "$PREVIEW"
