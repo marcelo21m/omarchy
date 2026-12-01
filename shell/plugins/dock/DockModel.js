@@ -262,6 +262,27 @@ function pickWindow(windows, workspaceId) {
   return order[0]
 }
 
+// Cycles through an app's non-minimized windows on wheel scroll: if one is
+// focused, steps forward or backward; otherwise prefers a window on the
+// workspace the dock belongs to before falling back to the first window.
+function cycleWindow(windows, workspaceId, direction) {
+  var list = windows || []
+  var eligible = []
+  for (var i = 0; i < list.length; i++) {
+    if (!list[i].minimized) eligible.push(i)
+  }
+  if (eligible.length === 0) return -1
+
+  var step = direction < 0 ? -1 : 1
+  for (var j = 0; j < eligible.length; j++) {
+    if (list[eligible[j]].activated) return eligible[(j + step + eligible.length) % eligible.length]
+  }
+  for (var k = 0; k < eligible.length; k++) {
+    if (list[eligible[k]].workspaceId === workspaceId) return eligible[k]
+  }
+  return eligible[0]
+}
+
 
 // The window a click on the app brings forward, or -1 to launch it instead.
 // The mode is the app's X-Omarchy-Dock-Click: "new" launches, since each
@@ -336,6 +357,7 @@ if (typeof module !== "undefined") {
     dropIndex: dropIndex,
     pinsInOrder: pinsInOrder,
     pickWindow: pickWindow,
+    cycleWindow: cycleWindow,
     pickClickWindow: pickClickWindow,
     workspaceWindowState: workspaceWindowState,
     windowOrigin: windowOrigin

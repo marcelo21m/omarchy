@@ -259,6 +259,30 @@ assertDeepEqual(
   'a right dock sits inside reserved space on its edge'
 )
 
+assertEqual(
+  dock.cycleWindow([
+    { workspaceId: 1, minimized: false, activated: false },
+    { workspaceId: -98, minimized: false, activated: false },
+    { workspaceId: 1, minimized: true, activated: false }
+  ], -98, 1),
+  1,
+  'scrolling a dock icon prefers a non-minimized window on the dock workspace, named workspaces included'
+)
+assertEqual(
+  dock.cycleWindow([
+    { workspaceId: 1, minimized: false, activated: true },
+    { workspaceId: 2, minimized: true, activated: false },
+    { workspaceId: 2, minimized: false, activated: false }
+  ], 1, -1),
+  2,
+  'scrolling backward steps across non-minimized windows and skips minimized ones'
+)
+assertEqual(
+  dock.cycleWindow([{ workspaceId: 1, minimized: true, activated: false }], 1, 1),
+  -1,
+  'scrolling does nothing when an app only has minimized windows'
+)
+
 JS
 
 home="$TMPDIR/home"
@@ -323,6 +347,15 @@ omarchy_dock sync-glass 2>/dev/null && fail "syncing an unreadable shell.json re
 [[ -f $home/state/omarchy/toggles/hypr/dock-glassy.lua ]] || fail "syncing an unreadable shell.json leaves the blur as it was"
 mv "$TMPDIR/good.json" "$home/.config/omarchy/shell.json"
 omarchy_dock background none >/dev/null
+
+[[ $(omarchy_dock labels) == "off" ]] || fail "dock labels default to off"
+omarchy_dock labels on >/dev/null
+[[ $(omarchy_dock labels) == "on" ]] || fail "dock labels read back"
+if omarchy_dock labels hover 2>/dev/null; then
+  fail "dock labels reject anything but on and off"
+fi
+omarchy_dock labels off >/dev/null
+[[ $(omarchy_dock labels) == "off" ]] || fail "dock labels turn back off"
 pass "dock visibility is set and read through omarchy-dock"
 
 default_pins=$(jq -r '.dock.pinned[]' "$ROOT/config/omarchy/shell.json" | paste -sd " ")

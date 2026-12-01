@@ -66,6 +66,7 @@ PopupWindow {
     : openSubmenu === "layout" ? layoutRow
     : openSubmenu === "visibility" ? visibilityRow
     : openSubmenu === "background" ? backgroundRow
+    : openSubmenu === "labels" ? labelsRow
     : null
   readonly property bool submenuVisible: open && settingsMenu && !!activeSubmenuRow
 
@@ -235,6 +236,17 @@ PopupWindow {
       }
 
       PopupMenuRow {
+        id: labelsRow
+        visible: popup.latchedSettings
+        text: Commons.I18n.t("dock.labels")
+        submenu: true
+        submenuBefore: popup.latchedSubmenuBefore
+        highlighted: popup.openSubmenu === "labels"
+        onHoveredChanged: if (hovered) popup.openSubmenu = "labels"
+        onTriggered: popup.openSubmenu = "labels"
+      }
+
+      PopupMenuRow {
         visible: popup.hasEntry && popup.running
         text: Commons.I18n.t("dock.newWindow")
         onTriggered: {
@@ -360,6 +372,22 @@ PopupWindow {
           checked: !!popup.dock && popup.dock.background === modelData[0]
           onTriggered: {
             Util.execDetached("omarchy-dock background " + modelData[0])
+            popup.dockWindow.closeMenu()
+          }
+        }
+      }
+
+      Repeater {
+        model: [["on", Commons.I18n.t("dock.labelsOn")], ["off", Commons.I18n.t("dock.labelsOff")]]
+
+        delegate: PopupMenuRow {
+          required property var modelData
+
+          visible: popup.openSubmenu === "labels"
+          text: modelData[1]
+          checked: !!popup.dock && popup.dock.labels === (modelData[0] === "on")
+          onTriggered: {
+            Util.execDetached("omarchy-dock labels " + modelData[0])
             popup.dockWindow.closeMenu()
           }
         }

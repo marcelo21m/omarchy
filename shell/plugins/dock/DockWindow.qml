@@ -200,26 +200,40 @@ PanelWindow {
   }
   property var menuItem: null
   property Item menuSlot: null
-  // The apps button's menu: where the dock sits, the layout, visibility, and
-  // background. Rendered on demand in DockMenu.
+  // The apps button's menu: where the dock sits, the layout, visibility,
+  // background, and hover labels. Rendered on demand in DockMenu.
   property bool settingsMenu: false
+  // Currently hovered slot and label for DockTooltip, kept as one object so
+  // slot and label never briefly disagree.
+  property var hoverTarget: null
+
+  function setHoverTarget(slot, label) {
+    window.hoverTarget = slot && label ? { slot: slot, label: label } : null
+  }
+
+  function clearHoverTarget(slot) {
+    if (!slot || (window.hoverTarget && window.hoverTarget.slot === slot)) window.hoverTarget = null
+  }
 
   onWorkspaceIdChanged: if (dock) dock.readMode(workspaceId)
   onShownChanged: {
     if (shown) return
     closeMenu()
     endMove()
+    window.hoverTarget = null
     window.revealed = false
   }
   Component.onCompleted: if (dock) dock.readMode(workspaceId)
 
   function openMenu(item, slot) {
+    window.hoverTarget = null
     window.settingsMenu = false
     window.menuItem = item
     window.menuSlot = slot
   }
 
   function openSettingsMenu(slot) {
+    window.hoverTarget = null
     window.menuItem = null
     window.settingsMenu = true
     window.menuSlot = slot
@@ -510,6 +524,12 @@ PanelWindow {
 
     mouse.cursorShape: window.movingDock ? Qt.ClosedHandCursor : Qt.PointingHandCursor
 
+    onHoveredChanged: {
+      if (hovered && window.dock && window.dock.labels) window.setHoverTarget(appsSlot, Commons.I18n.t("dock.apps"))
+      else window.clearHoverTarget(appsSlot)
+    }
+    Component.onDestruction: window.clearHoverTarget(appsSlot)
+
     // Where the pointer is on the screen, which the dock's edge is chosen by.
     function screenPoint(event) {
       var at = window.origin()
@@ -622,11 +642,23 @@ PanelWindow {
     required property int index
     required property string key
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
+    readonly property string label: window.dock && window.dock.labels && modelData ? window.dock.nameFor(modelData) : ""
     readonly property bool launching: !!window.dock && window.dock.isLaunching(key)
     readonly property bool lifted: window.dragIndex === index
     property point pressPoint
     property bool dragged: false
     property real pulse: 1
+    property real wheelAccumulator: 0
+
+    onHoveredChanged: {
+      if (hovered && appSlot.label) window.setHoverTarget(appSlot, appSlot.label)
+      else window.clearHoverTarget(appSlot)
+    }
+    onLabelChanged: {
+      if (hovered && appSlot.label) window.setHoverTarget(appSlot, appSlot.label)
+      else window.clearHoverTarget(appSlot)
+    }
+    Component.onDestruction: window.clearHoverTarget(appSlot)
 
     // Slots between where the dragged app was and where it would land step
     // aside to make room; the dragged one follows the pointer.
@@ -694,6 +726,15 @@ PanelWindow {
     }
 
     mouse.onCanceled: if (appSlot.lifted) window.endDrag()
+
+    mouse.onWheel: function(wheel) {
+      if (!window.dock || !appSlot.modelData || wheel.angleDelta.y === 0) return
+      var steps = Util.wheelSteps(appSlot.wheelAccumulator, wheel.angleDelta.y)
+      appSlot.wheelAccumulator = steps.remainder
+      if (steps.steps !== 0)
+        window.dock.cycleWindow(appSlot.modelData, -steps.steps, window.workspace ? window.workspace.id : null)
+      wheel.accepted = true
+    }
 
     mouse.onClicked: function(event) {
       // A drag ends in a release over the app, which is not a click on it.
@@ -796,6 +837,10 @@ PanelWindow {
   }
 
   DockMenu {
+    dockWindow: window
+  }
+
+  DockTooltip {
     dockWindow: window
   }
 }

@@ -30,6 +30,7 @@ Item {
   // brings it along, from its first start onwards.
   readonly property bool blurred: background !== "none" && visibility !== "off"
   onBlurredChanged: Util.execDetached("omarchy-dock sync-glass")
+  readonly property bool labels: dockConfig.labels === true
 
   // A dock being dragged by its apps button: the screen it is on, the edge it
   // would land on, and its size, for the outline that previews the move.
@@ -198,6 +199,17 @@ Item {
     return item ? DesktopEntries.byId(item.key) : null
   }
 
+  function nameFor(item) {
+    if (!item) return ""
+    var entry = entryFor(item)
+    if (entry && entry.name) return String(entry.name)
+    if (item.windows && item.windows.length > 0) {
+      var title = String(item.windows[0].toplevel.title || "").trim()
+      if (title) return title
+    }
+    return String(item.key || "")
+  }
+
   function iconFor(item) {
     var entry = entryFor(item)
     var candidates = DockModel.iconCandidates(entry ? entry.icon : "", item ? item.key : "")
@@ -235,6 +247,19 @@ Item {
       return
     }
     root.bringForward(item.windows[index])
+  }
+
+  function cycleWindow(item, direction, workspaceId) {
+    if (!item || !item.windows || item.windows.length === 0) return
+    var targetWorkspace = workspaceId
+    if (targetWorkspace === undefined || targetWorkspace === null) {
+      var monitor = Hyprland.focusedMonitor
+      targetWorkspace = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
+    }
+    var index = DockModel.cycleWindow(item.windows.map(function(window) {
+      return { workspaceId: window.workspaceId, minimized: window.minimized, activated: window.toplevel.activated }
+    }), targetWorkspace, direction)
+    if (index >= 0) root.bringForward(item.windows[index])
   }
 
   property var pendingNoAnimUnsets: []

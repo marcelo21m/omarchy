@@ -261,6 +261,15 @@
   "appearance.dock.background.glassy": {
     "label": "Glassy Dock"
   },
+  "appearance.dock.labels": {
+    "label": "Dock Labels"
+  },
+  "appearance.dock.labels.off": {
+    "label": "Labels Off"
+  },
+  "appearance.dock.labels.on": {
+    "label": "Labels On"
+  },
   "appearance.dock.position": {
     "label": "Dock Position"
   },
