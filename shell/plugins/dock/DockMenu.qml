@@ -178,7 +178,8 @@ PopupWindow {
       var row = popup.pendingSubmenu === "position" ? positionRow
         : popup.pendingSubmenu === "background" ? backgroundRow
         : popup.pendingSubmenu === "layout" ? layoutRow
-        : visibilityRow
+        : popup.pendingSubmenu === "visibility" ? visibilityRow
+        : magnificationRow
       if (row.hovered) popup.openSubmenu = popup.pendingSubmenu
     }
   }
@@ -253,15 +254,11 @@ PopupWindow {
       }
 
       PopupMenuRow {
+        id: magnificationRow
         visible: popup.settingsMenu
         text: Commons.I18n.t("dock.magnification")
         checked: !!popup.dock && popup.dock.magnification
-        onHoveredChanged: {
-          if (hovered) {
-            submenuTimer.stop()
-            popup.openSubmenu = ""
-          }
-        }
+        onHoveredChanged: if (hovered) popup.hoverSubmenu("")
         onTriggered: {
           Util.execDetached("omarchy-dock magnification toggle")
           popup.dockWindow.closeMenu()

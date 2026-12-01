@@ -100,20 +100,43 @@ PanelWindow {
   readonly property int surfaceDepth: Math.ceil(window.hasBackground
     ? window.edgeGap + window.slotSize + Math.max(edgeTriggerMargin, window.magExpansion.across + Style.spacing.xs)
     : Math.max(mistDepth, window.edgeGap + window.slotSize + Math.max(edgeTriggerMargin, window.magExpansion.across + Style.spacing.xs)))
-  readonly property real bodyX: body.x
-  readonly property real bodyY: body.y
+  readonly property real bodyX: window.position === "left" ? window.edgeGap - body.tuck
+    : window.position === "right" ? window.width - body.width - window.edgeGap + body.tuck
+    : Math.round((window.width - body.width) / 2)
+  readonly property real bodyY: window.position === "top" ? window.edgeGap - body.tuck
+    : window.position === "bottom" ? window.height - body.height - window.edgeGap + body.tuck
+    : Math.round((window.height - body.height) / 2)
   readonly property real bodyWidth: body.width
   readonly property real bodyHeight: body.height
 
-  // Pointer position along the dock axis (in body coordinates) and a single
-  // scene blend driving every slot, the pill, and the divider in lockstep.
+  // Pointer position along the dock axis (in body coordinates) coalesced to
+  // once per vsync frame while tracking, and a single scene blend driving
+  // every slot, the pill, and the divider in lockstep.
   property real magPointer: 0
+  property real pendingMagPointer: 0
+  property bool magPointerDirty: false
 
   function updateMagPointer(bodyPoint) {
     if (!window.magnificationActive || window.dragging) return
     var pos = window.vertical ? bodyPoint.y : bodyPoint.x
     var span = window.vertical ? body.height : body.width
-    window.magPointer = Math.max(0, Math.min(span, pos))
+    var clamped = Math.max(0, Math.min(span, pos))
+    if (!window.magTracking) {
+      window.magPointer = clamped
+      window.pendingMagPointer = clamped
+      window.magPointerDirty = false
+    } else if (clamped !== window.pendingMagPointer) {
+      window.pendingMagPointer = clamped
+      window.magPointerDirty = true
+    }
+  }
+
+  FrameAnimation {
+    running: window.magPointerDirty && window.magTracking
+    onTriggered: {
+      window.magPointer = window.pendingMagPointer
+      window.magPointerDirty = false
+    }
   }
   readonly property bool magTracking: window.magnificationActive && window.contentShown
     && (magHover.hovered || bodyHover.hovered)
@@ -224,7 +247,7 @@ PanelWindow {
   // dock or close to it on the inward side.
   function moveExternalDrag(screenX, screenY) {
     var at = window.origin()
-    var point = Qt.point(screenX - at.x - body.x, screenY - at.y - body.y)
+    var point = Qt.point(screenX - at.x - window.bodyX, screenY - at.y - window.bodyY)
     var reach = window.slotSize
     var along = window.vertical ? point.y : point.x
     var across = window.vertical ? point.x : point.y
@@ -343,32 +366,8 @@ PanelWindow {
   implicitWidth: Math.max(1, window.vertical ? window.surfaceDepth : Math.ceil(body.width + window.surfaceSidePad * 2))
   implicitHeight: Math.max(1, window.vertical ? Math.ceil(body.height + window.surfaceSidePad * 2) : window.surfaceDepth)
 
-  // Top-level sibling tracking the active dock hit region in window coordinates
-  // (including pill end caps and magnification expansion). Quickshell's Region
-  // watches only its target item's own x/y/width/height, so keeping this a
-  // sibling of body ensures the input mask follows tuck and magnification.
-  Item {
-    id: hitBounds
-    readonly property real padAlong: window.hasBackground ? window.pillPadAlong : 0
-    readonly property real extraHalf: window.magLayout.totalExtra / 2
-    readonly property real inwardExtra: window.magnificationActive && window.magBlend > 0
-      ? Math.ceil((window.maxIconScale - 1) * window.iconSize * window.magBlend)
-      : 0
-    x: window.vertical ? body.x - (window.position === "right" ? inwardExtra : 0) : body.x - padAlong - extraHalf
-    y: window.vertical ? body.y - padAlong - extraHalf : body.y - (window.position === "bottom" ? inwardExtra : 0)
-    width: window.vertical ? body.width + inwardExtra : body.width + (padAlong + extraHalf) * 2
-    height: window.vertical ? body.height + (padAlong + extraHalf) * 2 : body.height + inwardExtra
-
-    HoverHandler {
-      id: magHover
-      enabled: window.magnificationActive && window.contentShown
-      onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
-      onPointChanged: window.updateMagPointer(Qt.point(point.position.x + hitBounds.x - body.x, point.position.y + hitBounds.y - body.y))
-    }
-  }
-
   mask: Region {
-    item: window.contentShown ? (window.hasBackground || window.magnificationActive ? hitBounds : body) : null
+    item: window.contentShown ? hitBounds : null
 
     Region { item: window.shown && window.autohide ? edgeTrigger : null }
   }
@@ -396,8 +395,8 @@ PanelWindow {
     readonly property int depth: window.tucked ? (window.edgeGap + Style.spacing.xxs) * 2 : window.edgeGap + window.slotSize + margin
     readonly property int length: (window.vertical ? body.height : body.width) + margin * 2
 
-    x: window.position === "left" ? 0 : window.position === "right" ? window.width - depth : body.x - margin
-    y: window.position === "top" ? 0 : window.position === "bottom" ? window.height - depth : body.y - margin
+    x: window.position === "left" ? 0 : window.position === "right" ? window.width - depth : window.bodyX - margin
+    y: window.position === "top" ? 0 : window.position === "bottom" ? window.height - depth : window.bodyY - margin
     width: window.vertical ? depth : length
     height: window.vertical ? length : depth
 
@@ -439,8 +438,8 @@ PanelWindow {
 
     visible: !window.hasBackground && window.present && opacity > 0
     opacity: 1 - body.tuck / (window.slotSize + window.edgeGap)
-    x: window.vertical ? (window.position === "left" ? 0 : window.width - width) : body.x - reach
-    y: window.vertical ? body.y - reach : (window.position === "top" ? 0 : window.height - height)
+    x: window.vertical ? (window.position === "left" ? 0 : window.width - width) : window.bodyX - reach
+    y: window.vertical ? window.bodyY - reach : (window.position === "top" ? 0 : window.height - height)
     width: window.vertical ? depth : body.width + reach * 2
     height: window.vertical ? body.height + reach * 2 : depth
 
@@ -504,147 +503,166 @@ PanelWindow {
     }
   }
 
+  // Top-level hit-region container wrapping body so its HoverHandler receives
+  // every pointer event across both body and the expanded upper band of
+  // magnified icons without shadowing child MouseArea clicks. Geometry uses
+  // two integer states (rest vs. worst-case magnification bounds) so
+  // Quickshell's mask only updates wl_surface.set_input_region on hover
+  // enter/leave rather than every animation frame.
   Item {
-    id: body
-
-    // The strip keeps its order in every language, like the bar: drags and
-    // drops reckon slots along x from the first app. Only the menu mirrors.
-    LayoutMirroring.enabled: false
-    LayoutMirroring.childrenInherit: true
-
-    width: slots.implicitWidth
-    height: slots.implicitHeight
-    // How far the dock is tucked past its edge. Auto-hide slides it, but only
-    // on the workspace it was already out on: a dock that was not shown, or
-    // one arriving with a switch of workspace, is where it belongs at once.
-    // Switching happens all day, and a dock sliding off as the windows come
-    // in says nothing about where either went.
-    readonly property real tuckTarget: window.tucked ? window.slotSize + window.edgeGap : 0
-    property real tuck: 0
-    // The workspace the dock has been placed on. It follows a switch only
-    // once everything the switch changes has settled, so whatever comes of
-    // the switch finds the two apart, in whichever order the bindings update.
-    property int tuckWorkspace: -1
-
-    // Under a fullscreen window the dock is out of sight and stays where it
-    // was on the workspace before. The compositor brings a layer it hid back
-    // as last drawn, some frames before the shell can draw it again, and the
-    // workspace gone back to is most often the one just left: tucked here, the
-    // wallpaper would stand without its dock for those frames.
-    function placeTuck() {
-      if (window.covered()) return
-      tuckMotion.stop()
-      if (window.present && tuckWorkspace === window.workspaceId) {
-        tuckMotion.to = tuckTarget
-        tuckMotion.start()
-      } else {
-        tuck = tuckTarget
-      }
-    }
-
-    function catchUpTuck() {
-      if (window.covered()) return
-      tuckMotion.stop()
-      tuck = tuckTarget
-    }
-
-    function settleWorkspace() {
-      tuckWorkspace = window.workspaceId
-    }
-
-    onTuckTargetChanged: placeTuck()
-    Component.onCompleted: {
-      settleWorkspace()
-      tuck = tuckTarget
-    }
-
-    Connections {
-      target: window
-      function onWorkspaceIdChanged() { Qt.callLater(body.settleWorkspace) }
-      function onShownChanged() { body.catchUpTuck() }
-    }
-
-    // Tucking away is quicker than coming back, though not so quick that the
-    // dock seems to vanish rather than slide off. A gentler curve than
-    // Style.easeOut, which crosses the short slide in a frame or two.
-    NumberAnimation {
-      id: tuckMotion
-      target: body
-      property: "tuck"
-      duration: Style.duration(tuckMotion.to > 0 ? 156 : 180)
-      easing.type: Easing.OutCubic
-    }
-
-    x: window.position === "left" ? window.edgeGap - tuck
-      : window.position === "right" ? window.width - width - window.edgeGap + tuck
-      : Math.round((window.width - width) / 2)
-    y: window.position === "top" ? window.edgeGap - tuck
-      : window.position === "bottom" ? window.height - height - window.edgeGap + tuck
-      : Math.round((window.height - height) / 2)
-
-    // GPU-rendered themed pill container for glassy and opaque modes. Lives
-    // inside body so it slides with the icon strip, grows symmetrically with
-    // magnification, and hides once fully tucked so Hyprland blurs nothing.
-    Rectangle {
-      id: pill
-      z: -1
-      readonly property real extraHalf: window.magLayout.totalExtra / 2
-      visible: window.hasBackground && window.present && body.tuck < window.slotSize + window.edgeGap
-      x: window.vertical ? 0 : -window.pillPadAlong - extraHalf
-      y: window.vertical ? -window.pillPadAlong - extraHalf : 0
-      width: window.vertical ? parent.width : parent.width + (window.pillPadAlong + extraHalf) * 2
-      height: window.vertical ? parent.height + (window.pillPadAlong + extraHalf) * 2 : parent.height
-      radius: Style.cornerRadius > 0
-        ? Math.min(Math.round(Math.min(width, height) / 2), Math.max(Style.cornerRadius, Style.space(12)))
-        : 0
-      color: window.background === "glassy" ? window.glassBackground : window.barBackground
-      border.width: Style.normalBorderWidth
-      border.color: Util.alpha(window.barText, window.background === "glassy" ? 0.14 : 0.16)
-    }
-
-    // Subtle hairline separating pinned apps from unpinned running apps when
-    // both sections exist and slots are not shifting during a drag.
-    Rectangle {
-      id: runningDivider
-      readonly property int length: Math.round(window.iconSize * 0.6)
-      visible: window.dividerIndex > 0 && !window.dragging && window.insertIndex < 0
-      opacity: slots.opacity
-      x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift
-      y: window.vertical ? (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift : Math.round((parent.height - length) / 2)
-      width: window.vertical ? length : 1
-      height: window.vertical ? 1 : length
-      radius: 0.5
-      color: Util.alpha(window.barText, 0.22)
-    }
+    id: hitBounds
+    readonly property int padAlong: window.hasBackground ? window.pillPadAlong : 0
+    readonly property int extraHalf: window.magTracking ? Math.ceil(window.magExpansion.alongHalf) : 0
+    readonly property int inwardExtra: window.magTracking ? Math.ceil(window.magExpansion.across) : 0
+    x: window.vertical ? Math.round(window.bodyX) - (window.position === "right" ? inwardExtra : 0) : Math.round(window.bodyX) - padAlong - extraHalf
+    y: window.vertical ? Math.round(window.bodyY) - padAlong - extraHalf : Math.round(window.bodyY) - (window.position === "bottom" ? inwardExtra : 0)
+    width: window.vertical ? Math.ceil(body.width) + inwardExtra : Math.ceil(body.width) + (padAlong + extraHalf) * 2
+    height: window.vertical ? Math.ceil(body.height) + (padAlong + extraHalf) * 2 : Math.ceil(body.height) + inwardExtra
 
     HoverHandler {
-      id: bodyHover
+      id: magHover
+      enabled: window.magnificationActive && window.contentShown
       onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
-      // Only a real move clears it: the release itself reports the pointer too.
-      onPointChanged: {
-        window.updateMagPointer(point.position)
-        if (!window.hoverStale || window.dragging) return
-        var at = point.position
-        if (Math.hypot(at.x - window.dropPoint.x, at.y - window.dropPoint.y) > Style.space(4)) window.hoverStale = false
-      }
+      onPointChanged: window.updateMagPointer(Qt.point(point.position.x - body.x, point.position.y - body.y))
     }
 
-    Grid {
-      id: slots
-      anchors.centerIn: parent
-      columns: window.vertical ? 1 : appRepeater.count + 1
-      // Dim icons while dragging the dock to another edge without dropping the
-      // glassy pill's alpha below Hyprland's ignore_alpha blur cutoff.
-      opacity: window.movingDock ? 0.45 : 1
-      Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+    Item {
+      id: body
 
-      AppsSlot {}
+      // The strip keeps its order in every language, like the bar: drags and
+      // drops reckon slots along x from the first app. Only the menu mirrors.
+      LayoutMirroring.enabled: false
+      LayoutMirroring.childrenInherit: true
 
-      Repeater {
-        id: appRepeater
-        model: window.dock ? window.dock.itemModel : null
+      width: slots.implicitWidth
+      height: slots.implicitHeight
+      // How far the dock is tucked past its edge. Auto-hide slides it, but only
+      // on the workspace it was already out on: a dock that was not shown, or
+      // one arriving with a switch of workspace, is where it belongs at once.
+      // Switching happens all day, and a dock sliding off as the windows come
+      // in says nothing about where either went.
+      readonly property real tuckTarget: window.tucked ? window.slotSize + window.edgeGap : 0
+      property real tuck: 0
+      // The workspace the dock has been placed on. It follows a switch only
+      // once everything the switch changes has settled, so whatever comes of
+      // the switch finds the two apart, in whichever order the bindings update.
+      property int tuckWorkspace: -1
 
-        delegate: AppSlot {}
+      // Under a fullscreen window the dock is out of sight and stays where it
+      // was on the workspace before. The compositor brings a layer it hid back
+      // as last drawn, some frames before the shell can draw it again, and the
+      // workspace gone back to is most often the one just left: tucked here, the
+      // wallpaper would stand without its dock for those frames.
+      function placeTuck() {
+        if (window.covered()) return
+        tuckMotion.stop()
+        if (window.present && tuckWorkspace === window.workspaceId) {
+          tuckMotion.to = tuckTarget
+          tuckMotion.start()
+        } else {
+          tuck = tuckTarget
+        }
+      }
+
+      function catchUpTuck() {
+        if (window.covered()) return
+        tuckMotion.stop()
+        tuck = tuckTarget
+      }
+
+      function settleWorkspace() {
+        tuckWorkspace = window.workspaceId
+      }
+
+      onTuckTargetChanged: placeTuck()
+      Component.onCompleted: {
+        settleWorkspace()
+        tuck = tuckTarget
+      }
+
+      Connections {
+        target: window
+        function onWorkspaceIdChanged() { Qt.callLater(body.settleWorkspace) }
+        function onShownChanged() { body.catchUpTuck() }
+      }
+
+      // Tucking away is quicker than coming back, though not so quick that the
+      // dock seems to vanish rather than slide off. A gentler curve than
+      // Style.easeOut, which crosses the short slide in a frame or two.
+      NumberAnimation {
+        id: tuckMotion
+        target: body
+        property: "tuck"
+        duration: Style.duration(tuckMotion.to > 0 ? 156 : 180)
+        easing.type: Easing.OutCubic
+      }
+
+      x: window.bodyX - hitBounds.x
+      y: window.bodyY - hitBounds.y
+
+      // GPU-rendered themed pill container for glassy and opaque modes. Lives
+      // inside body so it slides with the icon strip, grows symmetrically with
+      // magnification, and hides once fully tucked so Hyprland blurs nothing.
+      Rectangle {
+        id: pill
+        z: -1
+        readonly property real extraHalf: window.magLayout.totalExtra / 2
+        visible: window.hasBackground && window.present && body.tuck < window.slotSize + window.edgeGap
+        x: window.vertical ? 0 : -window.pillPadAlong - extraHalf
+        y: window.vertical ? -window.pillPadAlong - extraHalf : 0
+        width: window.vertical ? parent.width : parent.width + (window.pillPadAlong + extraHalf) * 2
+        height: window.vertical ? parent.height + (window.pillPadAlong + extraHalf) * 2 : parent.height
+        radius: Style.cornerRadius > 0
+          ? Math.min(Math.round(Math.min(width, height) / 2), Math.max(Style.cornerRadius, Style.space(12)))
+          : 0
+        color: window.background === "glassy" ? window.glassBackground : window.barBackground
+        border.width: Style.normalBorderWidth
+        border.color: Util.alpha(window.barText, window.background === "glassy" ? 0.14 : 0.16)
+      }
+
+      // Subtle hairline separating pinned apps from unpinned running apps when
+      // both sections exist and slots are not shifting during a drag.
+      Rectangle {
+        id: runningDivider
+        readonly property int length: Math.round(window.iconSize * 0.6)
+        visible: window.dividerIndex > 0 && !window.dragging && window.insertIndex < 0
+        opacity: slots.opacity
+        x: window.vertical ? Math.round((parent.width - length) / 2) : (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift
+        y: window.vertical ? (1 + window.dividerIndex) * window.slotSize + window.magLayout.dividerShift : Math.round((parent.height - length) / 2)
+        width: window.vertical ? length : 1
+        height: window.vertical ? 1 : length
+        radius: 0.5
+        color: Util.alpha(window.barText, 0.22)
+      }
+
+      HoverHandler {
+        id: bodyHover
+        onHoveredChanged: if (!hovered && window.autohide) hideTimer.restart()
+        // Only a real move clears it: the release itself reports the pointer too.
+        onPointChanged: {
+          if (!window.hoverStale || window.dragging) return
+          var at = point.position
+          if (Math.hypot(at.x - window.dropPoint.x, at.y - window.dropPoint.y) > Style.space(4)) window.hoverStale = false
+        }
+      }
+
+      Grid {
+        id: slots
+        anchors.centerIn: parent
+        columns: window.vertical ? 1 : appRepeater.count + 1
+        // Dim icons while dragging the dock to another edge without dropping the
+        // glassy pill's alpha below Hyprland's ignore_alpha blur cutoff.
+        opacity: window.movingDock ? 0.45 : 1
+        Behavior on opacity { NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic } }
+
+        AppsSlot {}
+
+        Repeater {
+          id: appRepeater
+          model: window.dock ? window.dock.itemModel : null
+
+          delegate: AppSlot {}
+        }
       }
     }
   }
@@ -677,7 +695,6 @@ PanelWindow {
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
-      onEntered: window.updateMagPointer(mouse.mapToItem(body, mouseX, mouseY))
     }
   }
 
@@ -698,22 +715,28 @@ PanelWindow {
       return Qt.point(at.x + point.x, at.y + point.y)
     }
 
+    // Measure pointer travel in body coordinates rather than the moving
+    // MouseArea, so magnification shifts never trip the dock-move threshold.
+    function bodyPoint(event) {
+      return appsSlot.mouse.mapToItem(body, event.x, event.y)
+    }
+
     // Only the left button drags; another pressed meanwhile is no part of it.
     // A drag dropped away from the button is followed by no click to clear
     // its mark, so any press outside a drag starts clean.
     mouse.onPressed: function(event) {
       if (!window.movingDock) appsSlot.dragged = false
-      if (event.button === Qt.LeftButton) appsSlot.pressPoint = Qt.point(event.x, event.y)
+      if (event.button === Qt.LeftButton) appsSlot.pressPoint = appsSlot.bodyPoint(event)
     }
 
     // Past a short way from where it was pressed, the press is a move of the
     // whole dock rather than a click. From then on the dock dims and an
     // outline shows the edge it would land on.
     mouse.onPositionChanged: function(event) {
-      window.updateMagPointer(appsSlot.mouse.mapToItem(body, event.x, event.y))
       if (!(appsSlot.mouse.pressedButtons & Qt.LeftButton)) return
+      var point = appsSlot.bodyPoint(event)
       if (!window.movingDock) {
-        if (Math.hypot(event.x - appsSlot.pressPoint.x, event.y - appsSlot.pressPoint.y) < Style.space(6)) return
+        if (Math.hypot(point.x - appsSlot.pressPoint.x, point.y - appsSlot.pressPoint.y) < Style.space(6)) return
         window.closeMenu()
         appsSlot.dragged = true
         window.movingDock = true
@@ -810,6 +833,10 @@ PanelWindow {
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
     readonly property bool launching: !!window.dock && window.dock.isLaunching(key)
     readonly property bool lifted: window.dragIndex === index
+    property real liftScale: appSlot.lifted ? window.hoverScale : 1
+    Behavior on liftScale {
+      NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
+    }
     property point pressPoint
     property bool dragged: false
     property real pulse: 1
@@ -846,9 +873,8 @@ PanelWindow {
     }
 
     mouse.onPositionChanged: function(event) {
-      var point = appSlot.bodyPoint(event)
-      window.updateMagPointer(point)
       if (!(appSlot.mouse.pressedButtons & Qt.LeftButton)) return
+      var point = appSlot.bodyPoint(event)
       var delta = window.vertical ? point.y - appSlot.pressPoint.y : point.x - appSlot.pressPoint.x
       // A press that wanders is a drag in the making, not a click.
       if (Math.hypot(point.x - appSlot.pressPoint.x, point.y - appSlot.pressPoint.y) > Style.space(4)) appSlot.dragged = true
@@ -909,7 +935,7 @@ PanelWindow {
         x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
         y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
       }
-      scale: appSlot.lifted ? window.hoverScale : (window.magnificationActive ? appSlot.magScale : (appSlot.hovered ? window.hoverScale : 1))
+      scale: window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? window.hoverScale : 1)
       transformOrigin: window.popOrigin
 
       Behavior on scale {

@@ -422,7 +422,12 @@ omarchy_dock magnification toggle >/dev/null
 if omarchy_dock magnification huge 2>/dev/null; then
   fail "dock magnification rejects unknown values"
 fi
-omarchy_dock magnification off >/dev/null
+jq '.dock.magnification = "on"' "$home/.config/omarchy/shell.json" >"$home/.config/omarchy/shell.json.tmp" &&
+  mv "$home/.config/omarchy/shell.json.tmp" "$home/.config/omarchy/shell.json"
+[[ $(omarchy_dock magnification) == "on" ]] || fail "dock magnification normalizes string 'on' consistently with QML"
+omarchy_dock magnification toggle >/dev/null
+[[ $(omarchy_dock magnification) == "off" ]] || fail "dock magnification toggle disables string 'on'"
+jq -e '.dock.magnification == false' "$home/.config/omarchy/shell.json" >/dev/null || fail "dock magnification toggle writes boolean false"
 pass "dock magnification is set, toggled, and read through omarchy-dock"
 
 default_pins=$(jq -r '.dock.pinned[]' "$ROOT/config/omarchy/shell.json" | paste -sd " ")

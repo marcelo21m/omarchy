@@ -119,7 +119,13 @@ sync_glass() {
 }
 
 current_magnification() {
-  jq -r 'if .dock.magnification == true then "on" else "off" end' "$(source_file)"
+  jq -r '
+    .dock.magnification as $v
+    | if $v == true then "on"
+      elif ($v | type) == "string" and (($v | ascii_downcase | gsub("^\\s+|\\s+$"; "")) as $s | $s == "on" or $s == "true" or $s == "1") then "on"
+      else "off"
+      end
+  ' "$(source_file)"
 }
 
 cmd_magnification() {
