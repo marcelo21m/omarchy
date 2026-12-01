@@ -31,6 +31,8 @@ PanelWindow {
   readonly property color glassBackground: Qt.rgba(barBackground.r, barBackground.g, barBackground.b, Math.max(0.32, Math.min(barBackground.a, 0.35)))
   property color barText: Commons.Color.bar.text
   Behavior on barText { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
+  property color indicatorAccent: Commons.Color.accent
+  Behavior on indicatorAccent { ColorAnimation { duration: Style.duration(250); easing.type: Easing.OutCubic } }
   readonly property var monitor: Hyprland.monitorFor(screen)
   readonly property var workspace: monitor ? monitor.activeWorkspace : null
   readonly property int workspaceId: workspace ? workspace.id : -1
@@ -698,6 +700,10 @@ PanelWindow {
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
     property bool pressed: mouse.pressed
+    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.92 : 1
+    Behavior on pressFactor {
+      NumberAnimation { duration: Style.duration(80); easing.type: Easing.OutCubic }
+    }
     property alias mouse: mouse
 
     width: window.slotSize
@@ -815,7 +821,7 @@ PanelWindow {
         x: window.vertical ? 0 : appsSlot.displayedShift + appsSlot.magShift
         y: window.vertical ? appsSlot.displayedShift + appsSlot.magShift : 0
       }
-      scale: window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? window.hoverScale : 1)
+      scale: (window.magnificationActive ? appsSlot.magScale : (appsSlot.hovered ? window.hoverScale : 1)) * appsSlot.pressFactor
       transformOrigin: window.popOrigin
 
       Behavior on scale {
@@ -857,7 +863,17 @@ PanelWindow {
     required property string key
     slotIndex: index + 1
     readonly property var modelData: window.dock ? window.dock.itemFor(key) : null
+    readonly property bool running: !!modelData && !!modelData.windows && modelData.windows.length > 0
+    readonly property bool active: {
+      if (!running) return false
+      var wins = modelData.windows
+      for (var i = 0; i < wins.length; i++) {
+        if (wins[i] && wins[i].toplevel && wins[i].toplevel.activated) return true
+      }
+      return false
+    }
     readonly property string displayName: window.dock && modelData ? window.dock.nameFor(modelData) : ""
+    property real wheelAccum: 0
     onHoveredChanged: {
       if (hovered) window.setHoverSlot(appSlot, appSlot.displayName)
       else window.clearHoverSlot(appSlot)
@@ -956,6 +972,18 @@ PanelWindow {
       else window.dock.activate(appSlot.modelData)
     }
 
+    mouse.onWheel: function(wheel) {
+      if (!appSlot.running || window.dragging || window.menuOpen || !window.dock) return
+      var delta = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x
+      if (delta === 0) return
+      appSlot.wheelAccum += delta
+      if (Math.abs(appSlot.wheelAccum) < 120) return
+      var step = appSlot.wheelAccum < 0 ? 1 : -1
+      appSlot.wheelAccum = 0
+      window.dock.cycleWindow(appSlot.modelData, step)
+      wheel.accepted = true
+    }
+
     // Apps are drawn in full, running or not, and one that is starting pulses.
     AppIcon {
       x: window.iconInset
@@ -968,13 +996,40 @@ PanelWindow {
         x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
         y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
       }
-      scale: window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? window.hoverScale : 1)
+      scale: (window.magnificationActive ? Math.max(appSlot.magScale, appSlot.liftScale) : (appSlot.lifted || appSlot.hovered ? window.hoverScale : 1)) * appSlot.pressFactor
       transformOrigin: window.popOrigin
 
       Behavior on scale {
         enabled: !window.magnificationActive
         NumberAnimation { duration: Style.duration(120); easing.type: Easing.OutCubic }
       }
+    }
+
+    // Running indicator along the dock's outer edge: subtle dot for background
+    // apps, widening into an accent pill when the app is focused.
+    Rectangle {
+      id: runningIndicator
+      readonly property int thickness: 3
+      readonly property int span: appSlot.active ? Style.space(12) : Style.space(4)
+      visible: appSlot.running && !appSlot.lifted
+      width: window.vertical ? thickness : span
+      height: window.vertical ? span : thickness
+      radius: thickness / 2
+      color: appSlot.active ? window.indicatorAccent : Util.alpha(window.barText, 0.55)
+      x: window.position === "left" ? 1
+        : window.position === "right" ? appSlot.width - width - 1
+        : Math.round((appSlot.width - width) / 2)
+      y: window.position === "top" ? 1
+        : window.position === "bottom" ? appSlot.height - height - 1
+        : Math.round((appSlot.height - height) / 2)
+      transform: Translate {
+        x: window.vertical ? 0 : appSlot.displayedShift + appSlot.magShift
+        y: window.vertical ? appSlot.displayedShift + appSlot.magShift : 0
+      }
+
+      Behavior on width { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on height { NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
+      Behavior on color { ColorAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic } }
     }
 
     // With animations off it holds still rather than spinning through

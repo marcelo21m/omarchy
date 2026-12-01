@@ -263,6 +263,20 @@ assertDeepEqual(
   'windowOrigin aligns a right dock against the right reserved edge'
 )
 
+assertEqual(dock.normalizeLabels(undefined), true, 'normalizeLabels defaults to true')
+assertEqual(dock.normalizeLabels(false), false, 'normalizeLabels honors boolean false')
+assertEqual(dock.normalizeLabels('off'), false, 'normalizeLabels normalizes string off')
+assertEqual(dock.normalizeLabels('on'), true, 'normalizeLabels normalizes string on')
+
+const cycleList = [
+  { workspaceId: 2, minimized: false, activated: false },
+  { workspaceId: 1, minimized: false, activated: true },
+  { workspaceId: 1, minimized: false, activated: false }
+]
+assertEqual(dock.cycleWindow(cycleList, 1, 1), 2, 'cycleWindow steps forward through prioritized windows')
+assertEqual(dock.cycleWindow(cycleList, 1, -1), 0, 'cycleWindow wraps backward to the last prioritized window')
+assertEqual(dock.cycleWindow([], 1, 1), -1, 'cycleWindow returns -1 when no windows exist')
+
 const fs = require('fs')
 const vm = require('vm')
 const dockQml = fs.readFileSync(path.join(root, 'shell/plugins/dock/Dock.qml'), 'utf8')

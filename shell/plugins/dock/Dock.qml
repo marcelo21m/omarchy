@@ -268,6 +268,16 @@ Item {
     root.bringForward(item.windows[index])
   }
 
+  function cycleWindow(item, direction) {
+    if (!item || !item.windows || item.windows.length === 0) return
+    var monitor = Hyprland.focusedMonitor
+    var workspaceId = monitor && monitor.activeWorkspace ? monitor.activeWorkspace.id : -1
+    var index = DockModel.cycleWindow(item.windows.map(function(window) {
+      return { workspaceId: window.workspaceId, minimized: window.minimized, activated: window.toplevel.activated }
+    }), workspaceId, direction)
+    if (index >= 0) root.bringForward(item.windows[index])
+  }
+
   property var pendingNoAnimUnsets: []
 
   function scheduleNoAnimUnset(address) {
