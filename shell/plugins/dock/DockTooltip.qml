@@ -15,15 +15,21 @@ PopupWindow {
   readonly property string position: dockWindow ? dockWindow.position : "bottom"
   readonly property Item hoveredSlot: dockWindow ? dockWindow.hoveredSlot : null
   readonly property string label: dockWindow ? dockWindow.hoveredLabel : ""
-  readonly property bool active: !!dockWindow && !!dock && dock.labels
+  readonly property bool wantShown: !!dockWindow && !!dock && dock.labels
     && !!hoveredSlot && label.length > 0
     && dockWindow.contentShown && dockWindow.settled
     && !dockWindow.menuOpen && !dockWindow.dragging
     && !dockWindow.movingDock && !dockWindow.hoverStale && dockWindow.insertIndex < 0
 
   readonly property int gap: Style.spacing.xs
-  readonly property real slotMagShift: hoveredSlot ? Number(hoveredSlot.magShift || 0) : 0
-  readonly property real slotMagExtra: hoveredSlot ? Number(hoveredSlot.magExtra || 0) : 0
+
+  // Snapshot the target while the popup is mapped. Switching to another slot
+  // unmaps and remaps cleanly on the next tick (matching Bar.qml) rather than
+  // calling anchor.updateAnchor() mid-hover, which avoids Wayland/Hyprland
+  // xdg_popup reposition races (origin flashes and clipped width resizes).
+  property Item shownSlot: null
+  property string shownLabel: ""
+  property bool remapQueued: false
 
   // Each show maps a fresh surface at a whole-number scale before Qt receives
   // the output's fractional one. Keep the label transparent until it matches
@@ -31,13 +37,8 @@ PopupWindow {
   readonly property bool scaleReady: visible && !!dockWindow
     && Math.round(devicePixelRatio * 120) === Math.round(dockWindow.devicePixelRatio * 120)
   property bool revealed: false
-  property int lastAnchorX: -1
-  property int lastAnchorY: -1
-  property int lastAnchorWidth: -1
-  property int lastAnchorHeight: -1
-  property bool repositionQueued: false
 
-  visible: active
+  visible: !!shownSlot && shownLabel.length > 0
   color: "transparent"
   implicitWidth: Math.max(1, Math.ceil(card.width))
   implicitHeight: Math.max(1, Math.ceil(card.height))
@@ -46,17 +47,48 @@ PopupWindow {
   // pointer input from dock icons or windows beneath it.
   mask: Region {}
 
-  function computeAnchor() {
+  function syncShown() {
+    if (!wantShown) {
+      shownSlot = null
+      shownLabel = ""
+      revealed = false
+      remapQueued = false
+      return
+    }
+    if (shownSlot === hoveredSlot && shownLabel === label) return
+    if (!shownSlot) {
+      shownSlot = hoveredSlot
+      shownLabel = label
+      return
+    }
+    // Unmap the previous slot's popup before mapping the new one so onAnchoring
+    // runs once with the exact card dimensions and coordinates for the new slot.
+    shownSlot = null
+    shownLabel = ""
+    revealed = false
+    if (remapQueued) return
+    remapQueued = true
+    Qt.callLater(function() {
+      tooltip.remapQueued = false
+      if (!tooltip.wantShown) return
+      tooltip.shownSlot = tooltip.hoveredSlot
+      tooltip.shownLabel = tooltip.label
+    })
+  }
+
+  function updateAnchorRect() {
     var win = tooltip.dockWindow
-    var slot = tooltip.hoveredSlot
-    if (!win || !slot) return null
+    var slot = tooltip.shownSlot
+    if (!win || !slot) return
 
     var maxX = Math.max(0, win.width - 1)
     var maxY = Math.max(0, win.height - 1)
     var anchorX = 0
     var anchorY = 0
-    var shift = tooltip.slotMagShift
-    var extra = tooltip.slotMagExtra
+    var shift = Number(slot.magShift || 0)
+    // Anchor at a steady clearance above the peak magnified icon edge so the
+    // label never jitters or spams xdg_popup reposition requests while hovering.
+    var extra = win.magExpansion ? Number(win.magExpansion.across || 0) : 0
 
     // Keep anchor.rect strictly inside dockWindow (per xdg-shell) and position
     // inward from the magnified icon edge using edge-specific gravity.
@@ -78,44 +110,22 @@ PopupWindow {
       anchorY = Math.max(0, Math.round(win.bodyY - extra - tooltip.gap))
     }
 
-    return { x: anchorX, y: anchorY }
-  }
-
-  function updateAnchorRect() {
-    var pos = computeAnchor()
-    if (!pos) return
-    tooltip.lastAnchorX = pos.x
-    tooltip.lastAnchorY = pos.y
-    tooltip.lastAnchorWidth = tooltip.implicitWidth
-    tooltip.lastAnchorHeight = tooltip.implicitHeight
     // qmllint disable unresolved-type
-    tooltip.anchor.rect.x = pos.x
-    tooltip.anchor.rect.y = pos.y
+    tooltip.anchor.rect.x = anchorX
+    tooltip.anchor.rect.y = anchorY
     // qmllint enable unresolved-type
   }
 
-  function queueReposition() {
-    if (!tooltip.visible || tooltip.repositionQueued) return
-    tooltip.repositionQueued = true
-    Qt.callLater(function() {
-      tooltip.repositionQueued = false
-      if (!tooltip.visible || !tooltip.dockWindow || !tooltip.hoveredSlot) return
-      var pos = tooltip.computeAnchor()
-      if (!pos) return
-      var width = tooltip.implicitWidth
-      var height = tooltip.implicitHeight
-      if (pos.x === tooltip.lastAnchorX && pos.y === tooltip.lastAnchorY
-          && width === tooltip.lastAnchorWidth && height === tooltip.lastAnchorHeight) return
-      tooltip.lastAnchorX = pos.x
-      tooltip.lastAnchorY = pos.y
-      tooltip.lastAnchorWidth = width
-      tooltip.lastAnchorHeight = height
-      // qmllint disable unresolved-type
-      tooltip.anchor.rect.x = pos.x
-      tooltip.anchor.rect.y = pos.y
-      tooltip.anchor.updateAnchor()
-      // qmllint enable unresolved-type
-    })
+  onWantShownChanged: syncShown()
+  onHoveredSlotChanged: syncShown()
+  onLabelChanged: syncShown()
+  onPositionChanged: {
+    if (shownSlot) {
+      shownSlot = null
+      shownLabel = ""
+      revealed = false
+      syncShown()
+    }
   }
 
   onScaleReadyChanged: {
@@ -124,23 +134,8 @@ PopupWindow {
   }
 
   onVisibleChanged: {
-    if (visible) {
-      lastAnchorX = -1
-      lastAnchorY = -1
-      lastAnchorWidth = -1
-      lastAnchorHeight = -1
-      queueReposition()
-    } else {
-      revealed = false
-      repositionQueued = false
-    }
+    if (!visible) revealed = false
   }
-
-  onHoveredSlotChanged: queueReposition()
-  onLabelChanged: queueReposition()
-  onPositionChanged: queueReposition()
-  onSlotMagShiftChanged: queueReposition()
-  onSlotMagExtraChanged: queueReposition()
 
   anchor {
     window: tooltip.dockWindow
@@ -173,14 +168,11 @@ PopupWindow {
     opacity: tooltip.revealed ? 1 : 0
     Behavior on opacity { NumberAnimation { duration: Style.duration(90); easing.type: Easing.OutCubic } }
 
-    onWidthChanged: tooltip.queueReposition()
-    onHeightChanged: tooltip.queueReposition()
-
     Text {
       id: labelText
       anchors.centerIn: parent
       width: Math.min(implicitWidth, card.width - card.padX * 2)
-      text: tooltip.label
+      text: tooltip.shownLabel
       textFormat: Text.PlainText
       color: Commons.Color.tooltip.text
       font.family: Style.fontFamily
