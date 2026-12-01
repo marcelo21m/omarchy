@@ -701,9 +701,9 @@ PanelWindow {
     // pop as it passes over them.
     property bool hovered: mouse.containsMouse && !window.hoverStale && !window.dragging
     property bool pressed: mouse.pressed
-    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.97 : 1
+    property real pressFactor: pressed && !window.dragging && !window.movingDock ? 0.86 : 1
     Behavior on pressFactor {
-      NumberAnimation { duration: Style.duration(160); easing.type: Easing.OutCubic }
+      NumberAnimation { duration: Style.duration(160); easing.type: Easing.Bezier; easing.bezierCurve: Style.easeOut }
     }
     property alias mouse: mouse
 

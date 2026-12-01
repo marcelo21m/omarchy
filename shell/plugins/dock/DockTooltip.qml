@@ -33,6 +33,8 @@ PopupWindow {
   property bool revealed: false
   property int lastAnchorX: -1
   property int lastAnchorY: -1
+  property int lastAnchorWidth: -1
+  property int lastAnchorHeight: -1
   property bool repositionQueued: false
 
   visible: active
@@ -84,6 +86,8 @@ PopupWindow {
     if (!pos) return
     tooltip.lastAnchorX = pos.x
     tooltip.lastAnchorY = pos.y
+    tooltip.lastAnchorWidth = tooltip.implicitWidth
+    tooltip.lastAnchorHeight = tooltip.implicitHeight
     // qmllint disable unresolved-type
     tooltip.anchor.rect.x = pos.x
     tooltip.anchor.rect.y = pos.y
@@ -98,9 +102,14 @@ PopupWindow {
       if (!tooltip.visible || !tooltip.dockWindow || !tooltip.hoveredSlot) return
       var pos = tooltip.computeAnchor()
       if (!pos) return
-      if (pos.x === tooltip.lastAnchorX && pos.y === tooltip.lastAnchorY) return
+      var width = tooltip.implicitWidth
+      var height = tooltip.implicitHeight
+      if (pos.x === tooltip.lastAnchorX && pos.y === tooltip.lastAnchorY
+          && width === tooltip.lastAnchorWidth && height === tooltip.lastAnchorHeight) return
       tooltip.lastAnchorX = pos.x
       tooltip.lastAnchorY = pos.y
+      tooltip.lastAnchorWidth = width
+      tooltip.lastAnchorHeight = height
       // qmllint disable unresolved-type
       tooltip.anchor.rect.x = pos.x
       tooltip.anchor.rect.y = pos.y
@@ -118,6 +127,8 @@ PopupWindow {
     if (visible) {
       lastAnchorX = -1
       lastAnchorY = -1
+      lastAnchorWidth = -1
+      lastAnchorHeight = -1
       queueReposition()
     } else {
       revealed = false
