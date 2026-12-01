@@ -18,8 +18,9 @@
 #                  the neutral pieces, read the right way round in light themes
 #   icon_contrast  what stands out most on the paper: the shadow in a dark
 #                  theme, the foreground in a light one
-#   icon_red, icon_orange
-#                  the theme's own, or one drawn from the accent when the
+#   icon_red, icon_orange, icon_yellow, icon_green, icon_cyan, icon_blue,
+#   icon_magenta (+ *_end gradient stops)
+#                  the theme's own hues, or drawn from the accent when the
 #                  theme has none
 #
 # Any theme gets a best guess, however little its palette says: colors written
@@ -128,6 +129,23 @@ awk -F '\t' '
     return out
   }
 
+  # Keep a vivid hue role legible when icon_paper sits on top of it (for example
+  # matte-black sets cyan to the same grey as bright_foreground).
+  function legible(c) {
+    if (dist(c, paper) <= 0.22) {
+      if (sat(c) < 0.15 && dist(main, paper) > 0.25 && sat(main) >= 0.2) return main
+      return mix(c, contrast, 0.38)
+    }
+    return c
+  }
+
+  function hue_role(key, deg,    c) {
+    if (("icon_" key) in color) return color["icon_" key]
+    c = color[key]
+    if (!is_hex(c) || (bare() && sat(c) < 0.2)) c = drawn(deg)
+    return legible(c)
+  }
+
   # The first of keys whose hue lies in [lo, hi] and that stands apart from main.
   function pick(keys, lo, hi,    list, n, i, c) {
     n = split(keys, list, " ")
@@ -192,12 +210,29 @@ awk -F '\t' '
     if (mark == "") mark = mix(fg, edge, 0.5)
     if ("icon_mark" in color) mark = color["icon_mark"]
 
-    # The theme'"'"'s own red and orange, whatever their hue; drawn from the accent
+    # The theme'"'"'s own hues, whatever their shade; drawn from the accent
     # only when the theme leaves them out, or has no hues to choose from.
     red = color["red"]
     if (!is_hex(red) || (bare() && sat(red) < 0.2)) red = drawn(355)
-    orange = color["orange"]
-    if (!is_hex(orange) || (bare() && sat(orange) < 0.2)) orange = drawn(25)
+    if ("icon_red" in color) red = color["icon_red"]
+
+    yellow = hue_role("yellow", 45)
+    green = hue_role("green", 130)
+    cyan = hue_role("cyan", 190)
+    blue = hue_role("blue", 220)
+    magenta = hue_role("magenta", 280)
+
+    # omarchy-theme-color aliases a missing orange to yellow; synthesize a warm
+    # orange between red and yellow when the theme did not name orange itself.
+    if ("icon_orange" in color) {
+      orange = color["icon_orange"]
+    } else if (has_raw && !("raw_orange" in color)) {
+      if (is_hex(red) && is_hex(yellow) && dist(red, yellow) > 0.15 && sat(red) >= 0.2 && sat(yellow) >= 0.2) orange = legible(mix(red, yellow, 0.45))
+      else orange = legible(drawn(25))
+    } else {
+      orange = color["orange"]
+      if (!is_hex(orange) || (bare() && sat(orange) < 0.2)) orange = drawn(25)
+    }
 
     role["icon_main"] = main
     role["icon_main_end"] = mix(main, paper, 0.3)
@@ -206,10 +241,23 @@ awk -F '\t' '
     role["icon_body"] = body
     role["icon_edge"] = edge
     role["icon_ink"] = ink
+    role["icon_ink_end"] = mix(ink, paper, 0.25)
     role["icon_shadow"] = shadow
     role["icon_contrast"] = contrast
     role["icon_red"] = red
+    role["icon_red_end"] = mix(red, paper, 0.3)
     role["icon_orange"] = orange
+    role["icon_orange_end"] = mix(orange, paper, 0.3)
+    role["icon_yellow"] = yellow
+    role["icon_yellow_end"] = mix(yellow, paper, 0.3)
+    role["icon_green"] = green
+    role["icon_green_end"] = mix(green, paper, 0.3)
+    role["icon_cyan"] = cyan
+    role["icon_cyan_end"] = mix(cyan, paper, 0.3)
+    role["icon_blue"] = blue
+    role["icon_blue_end"] = mix(blue, paper, 0.3)
+    role["icon_magenta"] = magenta
+    role["icon_magenta_end"] = mix(magenta, paper, 0.3)
 
     # Half a palette would draw broken icons, so print all of it or none.
     for (key in role) {

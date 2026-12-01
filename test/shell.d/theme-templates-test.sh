@@ -88,6 +88,10 @@ icon_role() {
 # Magenta is Tokyo Night's violet but Gruvbox's pink, which the icons pass over
 # for its amber; Kanagawa's accent is its foreground, so its blue stands in.
 [[ $(icon_role "$ROOT/themes/tokyo-night/colors.toml" icon_mark) == "#bb9af7" ]] || fail "app icons take a theme's violet for their highlight"
+[[ $(icon_role "$ROOT/themes/tokyo-night/colors.toml" icon_green) == "#9ece6a" ]] || fail "app icons expose the theme's green hue"
+[[ $(icon_role "$ROOT/themes/tokyo-night/colors.toml" icon_blue_end) == "#8faef6" ]] || fail "app icons mix hue gradient end stops 30% toward icon_paper"
+[[ $(icon_role "$ROOT/themes/matte-black/colors.toml" icon_cyan) != "$(icon_role "$ROOT/themes/matte-black/colors.toml" icon_paper)" ]] || fail "app icons keep hue roles legible when a theme's hue equals icon_paper"
+[[ $(icon_role "$ROOT/themes/solitude/colors.toml" icon_orange) != "$(icon_role "$ROOT/themes/solitude/colors.toml" icon_yellow)" ]] || fail "app icons synthesize a distinct orange when a theme omits orange"
 [[ $(icon_role "$ROOT/themes/gruvbox/colors.toml" icon_mark) == "#d8a657" ]] || fail "app icons skip a pink magenta for the theme's amber"
 [[ $(icon_role "$ROOT/themes/kanagawa/colors.toml" icon_main) == "#7e9cd8" ]] || fail "app icons replace an accent that matches the paper with blue"
 [[ $(icon_role "$ROOT/themes/rose-pine/colors.toml" icon_paper) == "#faf4ed" ]] || fail "app icons draw paper from a light theme's background"
@@ -107,6 +111,9 @@ printf 'accent = "#e06c75"\nbackground = "#1e2127"\nforeground = "#abb2bf"\n' >"
 [[ $(icon_role "$test_tmp/bare.toml" icon_ink) != "$(icon_role "$test_tmp/bare.toml" icon_paper)" ]] || fail "a bare theme's app icons get text that shows on their paper"
 [[ $(icon_role "$test_tmp/bare.toml" icon_mark) != "#abb2bf" ]] || fail "a bare theme's app icons get a highlight with a hue"
 [[ $(icon_role "$test_tmp/bare.toml" icon_red) != "#abb2bf" ]] || fail "a bare theme's app icons get a red"
+bare_green=$(icon_role "$test_tmp/bare.toml" icon_green)
+bare_cyan=$(icon_role "$test_tmp/bare.toml" icon_cyan)
+[[ $bare_green =~ ^#[0-9a-f]{6}$ && $bare_green != "#abb2bf" && $bare_cyan =~ ^#[0-9a-f]{6}$ && $bare_cyan != "#abb2bf" ]] || fail "a bare theme's app icons synthesize missing semantic hues"
 printf 'accent = "#e06c75"\nbackground = "#1e2127"\nforeground = "#abb2bf"\nred = "#abb2bf"\n' >"$test_tmp/grey.toml"
 [[ $(icon_role "$test_tmp/grey.toml" icon_red) == "#abb2bf" ]] || fail "a theme that names its red grey keeps it"
 printf 'accent = "#e06c75"\ncolor0 = "#1e2127"\ncolor7 = "#abb2bf"\n' >"$test_tmp/ansi.toml"
@@ -190,17 +197,23 @@ icons icons-set Original
 pass "the Original icon set shows every app's own icon"
 
 # Every set Omarchy ships draws its own icons with all of their colors resolved.
+papercraft_count=$(find "$ROOT/icons/papercraft" -maxdepth 1 -name '*.svg.tpl' | wc -l)
 for set in "$ROOT"/icons/*/; do
   set=${set%/}
-  icons icons-set "${set##*/}"
-  for tpl in "$set"/*.tpl; do
-    # Original holds a preview and no icons.
-    [[ -e $tpl ]] || continue
-    name=${tpl##*/}
-    name=${name%.tpl}
-    [[ -f $state/icons/$name && $(<"$state/icons/$name") != *"{{"* ]] || fail "the ${set##*/} icon set resolves all its colors ($name)"
-  done
+  set_name=${set##*/}
+  icons icons-set "$set_name"
+  if [[ $set_name != "original" ]]; then
+    rendered_count=$(find "$state/icons" -maxdepth 1 -name '*.svg' | wc -l)
+    (( rendered_count == papercraft_count )) || fail "the $set_name icon set renders all $papercraft_count built-in icons (got $rendered_count)"
+    for rendered in "$state/icons"/*.svg; do
+      [[ $(<"$rendered") != *"{{"* ]] || fail "the $set_name icon set resolves all its colors (${rendered##*/})"
+    done
+  fi
 done
+# Vivid inherits Papercraft geometry through palette.tsv and remaps per-app hues.
+icons icons-set vivid
+[[ $(<"$state/icons/youtube.svg") == *"$(icon_role "$state/theme/colors.toml" icon_red)"* ]] || fail "vivid remaps inherited icons to their semantic hue"
+[[ $(<"$state/icons/omasnap.svg") == *"$(icon_role "$state/theme/colors.toml" icon_blue)"* ]] || fail "vivid keeps omasnap's viewfinder distinct from its orange arrow"
 pass "every built-in icon set draws its icons with all their colors resolved"
 
 # A draw that waits its turn draws the set that is current when its turn
