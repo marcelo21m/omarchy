@@ -51,7 +51,7 @@ USER_SET="$HOME/.config/omarchy/icons/$SET"
 
 scratch=$(mktemp -d "$CURRENT/.icons.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
-mkdir "$scratch/set" "$scratch/out"
+mkdir "$scratch/out"
 
 # Run a file command in bounded argv chunks so very large custom icon sets
 # cannot hit ARG_MAX and abort mid-sync.
@@ -66,26 +66,7 @@ run_batched() {
   printf '%s\0' "$@" | xargs -0 -r "${cmd[@]}" --
 }
 
-# The user's set goes over the built-in one of the same name. An icon is given
-# once, so the user's drawing replaces the built-in template of that name and
-# the other way around. A set cloned from a git repo holds whatever its author
-# pushed, so its symlinks, which point wherever they chose, are left out.
-declare -A selected=()
-for dir in "$BUILT_IN_SET" "$USER_SET"; do
-  for icon in "$dir"/*.svg "$dir"/*.svg.tpl; do
-    [[ -f $icon ]] || continue
-    [[ -L $icon && -e $dir/.git ]] && continue
-    name=${icon##*/}
-    name=${name%.tpl}
-    selected[$name]=$icon
-  done
-done
-
-run_batched cp -t "$scratch/set" -- "${selected[@]}" || exit 1
-
-static_svgs=("$scratch/set"/*.svg)
-run_batched mv -t "$scratch/out" -- "${static_svgs[@]}" || exit 1
-omarchy-theme-set-templates --icons "$THEME" "$scratch/out" "$scratch/set"
+omarchy-icons-compose "$THEME" "$scratch/out" "$BUILT_IN_SET" "$USER_SET" || exit 1
 
 mkdir -p "$ICONS" "$LINKS"
 declare -A drawn=()

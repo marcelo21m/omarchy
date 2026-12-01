@@ -1,0 +1,196 @@
+#!/bin/bash
+
+# omarchy:summary=Compose and render an icon set into a directory
+# omarchy:args=[--base <set-dir>] | <theme-dir> <out-dir> <set-dir> [overlay-dir...]
+# omarchy:hidden=true
+
+set -euo pipefail
+
+shopt -s nullglob
+
+read_declared_base() {
+  local set_dir="$1"
+  local palette="$set_dir/palette.tsv"
+  [[ -f $palette ]] || return 0
+  [[ -L $palette && -e $set_dir/.git ]] && return 0
+
+  local declared
+  declared=$(awk 'NR <= 5 && /^#[[:space:]]*base=/ { sub(/^#[[:space:]]*base=/, ""); gsub(/[[:space:]]+/, ""); print; exit }' "$palette")
+  if [[ -n $declared ]] && (LC_ALL=C; [[ $declared =~ ^[a-z0-9_][a-z0-9._+-]*$ ]]) && [[ $declared != "original" ]] && [[ -d $OMARCHY_PATH/icons/$declared ]]; then
+    printf '%s\n' "$OMARCHY_PATH/icons/$declared"
+  fi
+}
+
+# Resolve any chain of built-in `# base=<set>` declarations from root base to
+# immediate parent, guarding against cycles.
+collect_base_chain() {
+  local start_dir="$1"
+  local -a chain=()
+  local -A seen=()
+  local cur="$start_dir" next
+
+  seen[$cur]=1
+  while next=$(read_declared_base "$cur") && [[ -n $next ]]; do
+    [[ -z ${seen[$next]:-} ]] || break
+    seen[$next]=1
+    chain=("$next" "${chain[@]}")
+    cur="$next"
+  done
+
+  if (( ${#chain[@]} > 0 )); then
+    printf '%s\n' "${chain[@]}"
+  fi
+}
+
+if [[ ${1:-} == "--base" ]]; then
+  (( $# == 2 )) || exit 1
+  collect_base_chain "$2"
+  exit 0
+fi
+
+if (( $# < 3 )); then
+  echo "Usage: omarchy-icons-compose <theme-dir> <out-dir> <set-dir> [overlay-dir...]" >&2
+  exit 1
+fi
+
+THEME="$1"
+OUT_DIR="$2"
+shift 2
+
+# Run a file command in bounded argv chunks so very large icon sets never hit
+# ARG_MAX mid-sync.
+run_batched() {
+  local -a cmd=()
+  while (( $# )) && [[ $1 != "--" ]]; do
+    cmd+=("$1")
+    shift
+  done
+  (( $# )) && shift
+  (( $# > 0 )) || return 0
+  printf '%s\0' "$@" | xargs -0 -r "${cmd[@]}" --
+}
+
+# Build the effective directory stack from root base through every requested
+# overlay directory (lowest to highest precedence), collecting palette.tsv
+# files in the same order so a partial user palette overrides only its rows.
+declare -a effective_dirs=()
+declare -A dir_seen=()
+add_dir_with_bases() {
+  local dir="$1"
+  [[ -d $dir ]] || return 0
+  local base
+  while IFS= read -r base; do
+    [[ -n $base && -z ${dir_seen[$base]:-} ]] || continue
+    dir_seen[$base]=1
+    effective_dirs+=("$base")
+  done < <(collect_base_chain "$dir")
+  if [[ -z ${dir_seen[$dir]:-} ]]; then
+    dir_seen[$dir]=1
+    effective_dirs+=("$dir")
+  fi
+}
+
+for dir in "$@"; do
+  add_dir_with_bases "$dir"
+done
+
+declare -a palette_files=()
+declare -A selected=()
+declare -A inherited=()
+
+for dir in "${effective_dirs[@]}"; do
+  has_palette=0
+  if [[ -f $dir/palette.tsv ]] && ! [[ -L $dir/palette.tsv && -e $dir/.git ]]; then
+    palette_files+=("$dir/palette.tsv")
+    has_palette=1
+  fi
+  for icon in "$dir"/*.svg "$dir"/*.svg.tpl; do
+    [[ -f $icon ]] || continue
+    [[ -L $icon && -e $dir/.git ]] && continue
+    name=${icon##*/}
+    name=${name%.tpl}
+    selected[$name]=$icon
+    if (( has_palette == 0 )) && [[ $dir == "$OMARCHY_PATH/icons/"* ]]; then
+      inherited[$name]=1
+    else
+      unset "inherited[$name]"
+    fi
+  done
+done
+
+mkdir -p "$OUT_DIR"
+(( ${#selected[@]} > 0 )) || exit 0
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/set"
+
+run_batched cp -t "$work/set" -- "${selected[@]}"
+
+if (( ${#palette_files[@]} > 0 )) && (( ${#inherited[@]} > 0 )); then
+  remap_targets=()
+  for name in "${!inherited[@]}"; do
+    [[ -f $work/set/$name.tpl ]] && remap_targets+=("$work/set/$name.tpl")
+  done
+  if (( ${#remap_targets[@]} > 0 )); then
+    mkdir "$work/remap"
+    merged_palette="$work/merged.palette.tsv"
+    cat "${palette_files[@]}" >"$merged_palette"
+    awk -v mapfile="$merged_palette" -v outdir="$work/remap" '
+      # Single-pass token rewrite so remapping icon_main to icon_mark is never
+      # re-substituted by the icon_mark rule on the same line.
+      function rewrite_line(s, m, mend, k,    out, tok, rep) {
+        out = ""
+        while (match(s, /\{\{ icon_(main_end|main|mark) \}\}/)) {
+          out = out substr(s, 1, RSTART - 1)
+          tok = substr(s, RSTART, RLENGTH)
+          if (tok == "{{ icon_main_end }}") rep = "{{ icon_" mend " }}"
+          else if (tok == "{{ icon_main }}") rep = "{{ icon_" m " }}"
+          else rep = "{{ icon_" k " }}"
+          out = out rep
+          s = substr(s, RSTART + RLENGTH)
+        }
+        return out s
+      }
+      BEGIN {
+        while ((getline line < mapfile) > 0) {
+          if (line ~ /^[[:space:]]*($|#)/) continue
+          n = split(line, f, "\t")
+          if (n >= 3 &&
+              f[2] ~ /^(main|mark|red|orange|amber|yellow|green|cyan|blue|magenta|ink|edge|paper)$/ &&
+              f[3] ~ /^(main|mark|red|orange|amber|yellow|green|cyan|blue|magenta|ink|edge|paper)$/) {
+            main_r[f[1]] = f[2]
+            mark_r[f[1]] = f[3]
+          }
+        }
+        close(mapfile)
+        has_end["main"] = has_end["red"] = has_end["orange"] = has_end["amber"] = 1
+        has_end["yellow"] = has_end["green"] = has_end["cyan"] = has_end["blue"] = 1
+        has_end["magenta"] = has_end["ink"] = 1
+      }
+      FNR == 1 {
+        if (out != "") close(out)
+        base = FILENAME; sub(/^.*\//, "", base)
+        stem = base; sub(/\.svg\.tpl$/, "", stem)
+        if (stem in main_r) {
+          m = main_r[stem]
+          mend = (m in has_end) ? (m "_end") : m
+          k = mark_r[stem]
+          out = outdir "/" base
+        } else {
+          out = ""
+        }
+      }
+      out != "" {
+        print rewrite_line($0, m, mend, k) > out
+      }
+      END { if (out != "") close(out) }
+    ' "${remap_targets[@]}"
+    remapped=("$work/remap"/*.svg.tpl)
+    run_batched mv -f -t "$work/set" -- "${remapped[@]}"
+  fi
+fi
+
+static_svgs=("$work/set"/*.svg)
+run_batched mv -t "$OUT_DIR" -- "${static_svgs[@]}"
+omarchy-theme-set-templates --icons "$THEME" "$OUT_DIR" "$work/set"

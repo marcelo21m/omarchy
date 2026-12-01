@@ -91,6 +91,7 @@ icon_role() {
 [[ $(icon_role "$ROOT/themes/gruvbox/colors.toml" icon_mark) == "#d8a657" ]] || fail "app icons skip a pink magenta for the theme's amber"
 [[ $(icon_role "$ROOT/themes/kanagawa/colors.toml" icon_main) == "#7e9cd8" ]] || fail "app icons replace an accent that matches the paper with blue"
 [[ $(icon_role "$ROOT/themes/rose-pine/colors.toml" icon_paper) == "#faf4ed" ]] || fail "app icons draw paper from a light theme's background"
+[[ $(icon_role "$ROOT/themes/tokyo-night/colors.toml" icon_amber) != "$(icon_role "$ROOT/themes/tokyo-night/colors.toml" icon_yellow)" ]] || fail "icon_amber synthesizes a distinct warm hue when a theme omits orange"
 pass "app icon colors fit each theme's palette"
 
 printf 'accent = "#7aa2f7"\nbackground = "#1a1b26"\nforeground = "#a9b1d6"\nicon_mark = "#123456"\nred = "rgba(247,118,142,1)"\n' >"$test_tmp/chosen.toml"
@@ -214,6 +215,65 @@ for set in "$ROOT"/icons/*/; do
   done
 done
 pass "every built-in icon set draws its icons with all their colors resolved"
+
+# A palette.tsv overlay inherits its base set (including chained bases such as
+# `# base=vivid`), merges partial user palettes over built-in ones, resolves
+# main/mark role swaps in one pass, and lets explicit drawings win.
+cp "$state/theme/colors.toml" "$test_tmp/saved-colors.toml"
+cat >"$state/theme/colors.toml" <<'EOF'
+accent = "#3366ff"
+foreground = "#e0e0e0"
+background = "#101218"
+red = "#e04040"
+yellow = "#e0c040"
+green = "#40b060"
+cyan = "#40c0d0"
+blue = "#3366ff"
+magenta = "#a060e0"
+EOF
+mkdir -p "$sets/overlay"
+cat >"$sets/overlay/palette.tsv" <<'EOF'
+# base=papercraft
+folio	mark	cyan
+youtube	red	amber
+EOF
+printf '<svg>custom-override</svg>\n' >"$sets/overlay/plain.svg"
+icons icons-set Overlay
+overlay_mark=$(icon_role "$state/theme/colors.toml" icon_mark)
+overlay_cyan=$(icon_role "$state/theme/colors.toml" icon_cyan)
+overlay_red=$(icon_role "$state/theme/colors.toml" icon_red)
+overlay_green=$(icon_role "$state/theme/colors.toml" icon_green)
+[[ $(<"$state/icons/folio.svg") == *"$overlay_mark"* && $(<"$state/icons/folio.svg") == *"$overlay_cyan"* ]] ||
+  fail "palette overlay remaps main->mark and mark->cyan in a single pass"
+[[ $(<"$state/icons/youtube.svg") == *"$overlay_red"* && $(<"$state/icons/youtube.svg") != *"{{"* ]] ||
+  fail "palette overlay applies semantic hue roles cleanly"
+[[ $(<"$state/icons/plain.svg") == "<svg>custom-override</svg>" ]] ||
+  fail "explicit SVG in a palette overlay overrides the inherited base template"
+
+# Chaining `# base=vivid` inherits Papercraft + Vivid's overrides and merges
+# child palette rows without dropping Vivid's other mappings.
+mkdir -p "$sets/vivid-custom"
+cat >"$sets/vivid-custom/palette.tsv" <<'EOF'
+# base=vivid
+folio	green	cyan
+EOF
+icons icons-set Vivid-Custom
+[[ -f $state/icons/google-chrome.svg && -f $state/icons/youtube.svg ]] ||
+  fail "a set based on vivid inherits both vivid's overrides and papercraft's templates"
+[[ $(<"$state/icons/folio.svg") == *"$overlay_green"* && $(<"$state/icons/youtube.svg") == *"$overlay_red"* ]] ||
+  fail "a set based on vivid merges its rows over vivid's palette without losing unrelated rows"
+
+# A partial user palette under ~/.config/omarchy/icons/vivid/ updates only the
+# icon it names and preserves the rest of Vivid's built-in mappings.
+mkdir -p "$sets/vivid"
+printf 'folio\tgreen\tcyan\n' >"$sets/vivid/palette.tsv"
+icons icons-set Vivid
+[[ $(<"$state/icons/folio.svg") == *"$overlay_green"* && $(<"$state/icons/youtube.svg") == *"$overlay_red"* ]] ||
+  fail "a partial user vivid/palette.tsv overrides only its listed icon"
+
+rm -rf "$sets/overlay" "$sets/vivid-custom" "$sets/vivid"
+mv "$test_tmp/saved-colors.toml" "$state/theme/colors.toml"
+pass "palette.tsv overlays chain bases, merge partial palettes, remap in one pass, and allow overrides"
 
 # A draw that waits its turn draws the set that is current when its turn
 # comes, so an older pick never lands after a newer one.

@@ -31,21 +31,15 @@ shopt -s nullglob
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-mkdir "$work/set" "$work/svg" "$work/png"
+mkdir "$work/svg" "$work/png"
 
-# As omarchy-theme-set-icons reads a set: its drawings as they are and its
-# templates in the theme's colors, with the symlinks of a set cloned from a git
-# repo left out and those of a set the user wrote kept.
-for icon in "$SET_DIR"/*.svg "$SET_DIR"/*.svg.tpl; do
-  [[ -f $icon ]] || continue
-  [[ -L $icon && -e $SET_DIR/.git ]] && continue
-  cp "$icon" "$work/set/"
-done
-
-for icon in "$work/set"/*.svg; do
-  mv "$icon" "$work/svg/"
-done
-omarchy-theme-set-templates --icons "$THEME" "$work/svg" "$work/set"
+set_name=$(basename "$SET_DIR")
+builtin_set="$OMARCHY_PATH/icons/$set_name"
+if [[ -d $builtin_set && $SET_DIR != "$builtin_set" && ! $SET_DIR -ef $builtin_set ]]; then
+  omarchy-icons-compose "$THEME" "$work/svg" "$builtin_set" "$SET_DIR" || exit 1
+else
+  omarchy-icons-compose "$THEME" "$work/svg" "$SET_DIR" || exit 1
+fi
 
 icons=()
 for icon in "$work/svg"/*.svg; do
