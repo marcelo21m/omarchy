@@ -6,9 +6,6 @@
       <stop stop-color="{{ icon_main }}"/>
       <stop offset="1" stop-color="{{ icon_main_end }}"/>
     </linearGradient>
-    <clipPath id="salmon">
-      <circle cx="512" cy="512" r="158"/>
-    </clipPath>
   </defs>
   <g transform="translate(256 256) scale(1.2) translate(-256 -256)">
     <!-- The logo's own drawing, on its 1024 unit square, without its tile. -->
@@ -19,9 +16,9 @@
       <circle cx="512" cy="512" r="318" fill="url(#main)"/>
       <!-- The rice. -->
       <circle cx="512" cy="512" r="262" fill="{{ icon_paper }}"/>
-      <!-- The salmon, with the aperture's blades. -->
+      <!-- The salmon, with aperture blades pre-clipped to the salmon disc for QtSvg compatibility. -->
       <circle cx="512" cy="512" r="158" fill="{{ icon_orange }}"/>
-      <path d="M492 454L912 454M552.2 465.7L762.2 829.4M572.2 523.7L362.2 887.4M532 570L112 570M471.8 558.3L261.8 194.6M451.8 500.3L661.8 136.6" fill="none" stroke="{{ icon_shadow }}" stroke-opacity=".4" stroke-width="16" stroke-linecap="round" clip-path="url(#salmon)"/>
+      <path d="M492 454L650.3 454M552.2 465.7L631.4 602.8M572.2 523.7L493 660.8M532 570L373.7 570M471.8 558.3L392.6 421.2M451.8 500.3L531 363.2" fill="none" stroke="{{ icon_shadow }}" stroke-opacity=".4" stroke-width="16" stroke-linecap="round"/>
     </g>
   </g>
 </svg>
