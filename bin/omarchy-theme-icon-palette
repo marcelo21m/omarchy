@@ -21,6 +21,10 @@
 #   icon_red, icon_orange
 #                  the theme's own, or one drawn from the accent when the
 #                  theme has none
+#   icon_amber, icon_yellow, icon_green, icon_cyan, icon_blue, icon_magenta
+#                  semantic hue roles (with *_end gradient stops) kept legible
+#                  behind icon_paper; icon_amber synthesizes a warm orange from
+#                  red and yellow when a theme leaves orange unset
 #
 # Any theme gets a best guess, however little its palette says: colors written
 # as rgb(), rgba(), 0xAARRGGBB or #rrggbbaa are read as #rrggbb, a neutral the
@@ -128,6 +132,23 @@ awk -F '\t' '
     return out
   }
 
+  # Keep derived hue roles legible when icon_paper sits on top of them (for
+  # example themes that alias cyan to the same grey as bright_foreground).
+  function legible(c) {
+    if (dist(c, paper) <= 0.22) {
+      if (sat(c) < 0.15 && dist(main, paper) > 0.25 && sat(main) >= 0.2) return main
+      return mix(c, contrast, 0.38)
+    }
+    return c
+  }
+
+  function hue_role(key, deg,    c) {
+    if (("icon_" key) in color) return color["icon_" key]
+    c = color[key]
+    if (!is_hex(c) || (bare() && sat(c) < 0.2)) c = drawn(deg)
+    return legible(c)
+  }
+
   # The first of keys whose hue lies in [lo, hi] and that stands apart from main.
   function pick(keys, lo, hi,    list, n, i, c) {
     n = split(keys, list, " ")
@@ -178,6 +199,7 @@ awk -F '\t' '
     if (!is_hex(edge) || dist(edge, body) <= 0.08 || dist(edge, paper) <= 0.15 || dist(edge, fg) <= 0.05) edge = mix(body, fg, 0.25)
     ink = color["dark_foreground"]
     if (!is_hex(ink) || dist(ink, paper) <= 0.15) ink = mix(paper, body, 0.55)
+    if ("icon_ink" in color) ink = color["icon_ink"]
 
     main = color["accent"]
     if ((sat(main) < 0.2 || dist(main, paper) <= 0.25) && is_hex(color["blue"])) main = color["blue"]
@@ -196,8 +218,27 @@ awk -F '\t' '
     # only when the theme leaves them out, or has no hues to choose from.
     red = color["red"]
     if (!is_hex(red) || (bare() && sat(red) < 0.2)) red = drawn(355)
+    if ("icon_red" in color) red = color["icon_red"]
     orange = color["orange"]
     if (!is_hex(orange) || (bare() && sat(orange) < 0.2)) orange = drawn(25)
+    if ("icon_orange" in color) orange = color["icon_orange"]
+
+    yellow = hue_role("yellow", 45)
+    green = hue_role("green", 130)
+    cyan = hue_role("cyan", 190)
+    blue = hue_role("blue", 220)
+    magenta = hue_role("magenta", 280)
+
+    # Preserve icon_orange for existing sets; provide icon_amber for Vivid so
+    # themes that alias orange to yellow still get a distinct warm orange.
+    if ("icon_amber" in color) {
+      amber = color["icon_amber"]
+    } else if (has_raw && !("raw_orange" in color)) {
+      if (is_hex(red) && is_hex(yellow) && dist(red, yellow) > 0.15 && sat(red) >= 0.2 && sat(yellow) >= 0.2) amber = legible(mix(red, yellow, 0.45))
+      else amber = legible(drawn(25))
+    } else {
+      amber = legible(orange)
+    }
 
     role["icon_main"] = main
     role["icon_main_end"] = mix(main, paper, 0.3)
@@ -206,10 +247,25 @@ awk -F '\t' '
     role["icon_body"] = body
     role["icon_edge"] = edge
     role["icon_ink"] = ink
+    role["icon_ink_end"] = mix(ink, paper, 0.25)
     role["icon_shadow"] = shadow
     role["icon_contrast"] = contrast
     role["icon_red"] = red
+    role["icon_red_end"] = mix(red, paper, 0.3)
     role["icon_orange"] = orange
+    role["icon_orange_end"] = mix(orange, paper, 0.3)
+    role["icon_amber"] = amber
+    role["icon_amber_end"] = mix(amber, paper, 0.3)
+    role["icon_yellow"] = yellow
+    role["icon_yellow_end"] = mix(yellow, paper, 0.3)
+    role["icon_green"] = green
+    role["icon_green_end"] = mix(green, paper, 0.3)
+    role["icon_cyan"] = cyan
+    role["icon_cyan_end"] = mix(cyan, paper, 0.3)
+    role["icon_blue"] = blue
+    role["icon_blue_end"] = mix(blue, paper, 0.3)
+    role["icon_magenta"] = magenta
+    role["icon_magenta_end"] = mix(magenta, paper, 0.3)
 
     # Half a palette would draw broken icons, so print all of it or none.
     for (key in role) {

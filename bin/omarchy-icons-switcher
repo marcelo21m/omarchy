@@ -37,12 +37,23 @@ shopt -s nullglob
 # colors changed under the same name draws it again.
 drawn_stamp() {
   local set_path="$1"
+  local -a files=()
+  local base_dir
+
+  while IFS= read -r base_dir; do
+    [[ -n $base_dir && -d $base_dir ]] || continue
+    files+=("$base_dir"/*.svg "$base_dir"/*.svg.tpl)
+    [[ -e $base_dir/palette.tsv ]] && files+=("$base_dir/palette.tsv")
+  done < <(omarchy-icons-compose --base "$set_path")
+
+  files+=("$set_path"/*.svg "$set_path"/*.svg.tpl)
+  [[ -e $set_path/palette.tsv ]] && files+=("$set_path/palette.tsv")
 
   {
     cat "$CURRENT/theme/colors.toml" 2>/dev/null
-    for icon in "$set_path"/*.svg "$set_path"/*.svg.tpl; do
-      stat -Lc '%n %s %Y' "$icon" 2>/dev/null
-    done
+    if (( ${#files[@]} > 0 )); then
+      printf '%s\0' "${files[@]}" | xargs -0 -r stat -Lc '%n %s %.Y' -- 2>/dev/null
+    fi
     [[ -e $set_path/.git ]] && echo cloned
   } | sha256sum | cut -d' ' -f1
 }
