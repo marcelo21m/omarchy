@@ -59,10 +59,12 @@ PanelWindow {
 
   readonly property int gap: Style.spacing.xs
   readonly property int iconSize: Math.round(36 * Style.fontScale)
-  // Each app has a square slot with its icon in the middle, and the slots run
-  // straight to the edge of the dock.
+  // Each slot includes the gap at the screen edge. These offsets keep the
+  // icons and shelf inset when the extra space comes before them.
   readonly property int iconInset: Style.spacing.md
   readonly property int slotSize: iconSize + iconInset * 2
+  readonly property int leftInset: position === "left" ? gap : 0
+  readonly property int topInset: position === "top" ? gap : 0
   // An app that is starting pulses down to this.
   readonly property real pulseOpacity: 0.7
   readonly property real maxIconScale: magnificationActive ? DockModel.MAGNIFICATION_SCALE : 1.15
@@ -433,8 +435,8 @@ PanelWindow {
 
     x: Math.floor(body.x + hitRect.x)
     y: Math.floor(body.y + hitRect.y)
-    width: Math.ceil(body.x + hitRect.x + hitRect.width) - x
-    height: Math.ceil(body.y + hitRect.y + hitRect.height) - y
+    width: Math.ceil(body.x + hitRect.x + hitRect.width + (active && window.vertical ? window.gap : 0)) - x
+    height: Math.ceil(body.y + hitRect.y + hitRect.height + (active && !window.vertical ? window.gap : 0)) - y
   }
 
   MagSlotMask { id: magSlot0; offset: -2 }
@@ -486,10 +488,10 @@ PanelWindow {
     opacity: body.opacity
     color: Util.alpha(Commons.Color.background, 0.35)
     radius: Math.round(window.slotSize * 0.2)
-    x: window.vertical ? body.x : body.x - past - expand / 2
-    y: window.vertical ? body.y - past - expand / 2 : body.y + inset
-    width: window.vertical ? body.width : body.width + past * 2 + expand
-    height: window.vertical ? body.height + past * 2 + expand : body.height - inset * 2
+    x: window.vertical ? body.x + window.leftInset : body.x - past - expand / 2
+    y: window.vertical ? body.y - past - expand / 2 : body.y + window.topInset + inset
+    width: window.vertical ? window.slotSize : body.width + past * 2 + expand
+    height: window.vertical ? body.height + past * 2 + expand : window.slotSize - inset * 2
   }
 
   Item {
@@ -562,11 +564,11 @@ PanelWindow {
       easing.type: Easing.OutCubic
     }
 
-    x: window.position === "left" ? window.gap - tuck
-      : window.position === "right" ? window.width - width - window.gap + tuck
+    x: window.position === "left" ? -tuck
+      : window.position === "right" ? window.width - width + tuck
       : Math.round((window.width - width) / 2)
-    y: window.position === "top" ? window.gap - tuck
-      : window.position === "bottom" ? window.height - height - window.gap + tuck
+    y: window.position === "top" ? -tuck
+      : window.position === "bottom" ? window.height - height + tuck
       : Math.round((window.height - height) / 2)
 
     HoverHandler {
@@ -614,8 +616,8 @@ PanelWindow {
     property bool pressed: mouse.pressed
     property alias mouse: mouse
 
-    width: window.slotSize
-    height: window.slotSize
+    width: window.slotSize + (window.vertical ? window.gap : 0)
+    height: window.slotSize + (window.vertical ? 0 : window.gap)
 
     MouseArea {
       id: mouse
@@ -624,8 +626,8 @@ PanelWindow {
         : ({ x: 0, y: 0, width: parent.width, height: parent.height })
       x: hitRect.x
       y: hitRect.y
-      width: hitRect.width
-      height: hitRect.height
+      width: hitRect.width + (window.magnificationActive && !window.dragging && window.vertical ? window.gap : 0)
+      height: hitRect.height + (window.magnificationActive && !window.dragging && !window.vertical ? window.gap : 0)
       hoverEnabled: true
       cursorShape: Qt.PointingHandCursor
       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -726,8 +728,8 @@ PanelWindow {
     // rather than taken from a font, so its edges stay crisp on the
     // transparent dock and it fills its slot like the app icons beside it.
     Item {
-      x: window.iconInset
-      y: window.iconInset
+      x: window.leftInset + window.iconInset
+      y: window.topInset + window.iconInset
       width: window.iconSize
       height: window.iconSize
       transform: Translate {
@@ -891,8 +893,8 @@ PanelWindow {
 
     // Apps are drawn in full, running or not, and one that is starting pulses.
     AppIcon {
-      x: window.iconInset
-      y: window.iconInset
+      x: window.leftInset + window.iconInset
+      y: window.topInset + window.iconInset
       width: window.iconSize
       height: window.iconSize
       source: window.dock && appSlot.modelData ? window.dock.iconFor(appSlot.modelData) : ""
